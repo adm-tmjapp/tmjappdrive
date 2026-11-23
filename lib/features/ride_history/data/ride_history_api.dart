@@ -82,33 +82,130 @@ class RideHistoryApi {
   }
 
   Future<RideHistoryDetail> getHistoryDetail(String rideId) async {
-    final response = await _baseApi.get(
-      Uri(path: 'v2/driver/rides/$rideId/history-detail'),
-      headers: await _baseApi.getHeaders(),
+    final headers = await _baseApi.getHeaders();
+    // O recurso canônico da corrida contém o método escolhido pelo passageiro.
+    // `history-detail` existia apenas em alguns ambientes antigos e, nesses
+    // ambientes, pode devolver um resumo sem o campo de pagamento.
+    var response = await _baseApi.get(
+      Uri(path: 'v2/driver/rides/$rideId'),
+      headers: headers,
     );
+    if (response.statusCode == 404) {
+      response = await _baseApi.get(
+        Uri(path: 'v2/driver/rides/$rideId/history-detail'),
+        headers: headers,
+      );
+    }
+
     final payload = _parsePayload(
       response,
       fallbackError: 'Falha ao carregar detalhes da corrida.',
     );
-    final ride = _asMap(payload['ride'].isNotEmpty ? payload['ride'] : payload);
+    return _mapHistoryDetail(payload, rideId);
+  }
+
+  RideHistoryDetail _mapHistoryDetail(
+    Map<String, dynamic> payload,
+    String rideId,
+  ) {
+    final nestedRide = _asMap(payload['ride']);
+    final ride = nestedRide.isNotEmpty ? nestedRide : payload;
+    final payment = _asMap(
+      ride['payment'] ??
+          ride['paymentInfo'] ??
+          ride['payment_info'] ??
+          ride['paymentDetails'] ??
+          ride['payment_details'],
+    );
+    final fare = _asMap(ride['fare'] ?? ride['pricing']);
+    final route = _asMap(ride['route']);
+    final pickup = _asMap(ride['pickup'] ?? ride['pickup_location']);
+    final destination = _asMap(
+      ride['dropoff'] ?? ride['destination'] ?? ride['destination_location'],
+    );
 
     return RideHistoryDetail(
       id: _asString(ride['id']).isEmpty ? rideId : _asString(ride['id']),
       status: _asString(ride['status']),
-      startedAt: _asDateTimeOrNull(ride['startedAt']),
-      endedAt: _asDateTimeOrNull(ride['endedAt']),
-      durationMinutes: _asInt(ride['durationMinutes']),
-      distanceKm: _asDouble(ride['distanceKm']),
-      originAddress: _nullableString(ride['originAddress']),
-      destinationAddress: _nullableString(ride['destinationAddress']),
+      startedAt: _asDateTimeOrNull(
+        _firstValue(ride, const <String>[
+          'startedAt',
+          'started_at',
+          'acceptedAt',
+          'accepted_at',
+          'createdAt',
+          'created_at',
+        ]),
+      ),
+      endedAt: _asDateTimeOrNull(
+        _firstValue(ride, const <String>[
+          'endedAt',
+          'ended_at',
+          'completedAt',
+          'completed_at',
+          'finishedAt',
+          'finished_at',
+        ]),
+      ),
+      durationMinutes: _asInt(
+        _firstValue(ride, const <String>['durationMinutes', 'duration_min']) ??
+            route['duration_min'],
+      ),
+      distanceKm: _asDouble(
+        _firstValue(ride, const <String>['distanceKm', 'distance_km']) ??
+            route['distance_km'],
+      ),
+      originAddress: _nullableString(
+        _firstValue(ride, const <String>['originAddress', 'origin_address']) ??
+            pickup['address'],
+      ),
+      destinationAddress: _nullableString(
+        _firstValue(ride, const <String>[
+              'destinationAddress',
+              'destination_address',
+            ]) ??
+            destination['address'],
+      ),
       originLat: _asDoubleOrNull(ride['originLat']),
       originLng: _asDoubleOrNull(ride['originLng']),
       destinationLat: _asDoubleOrNull(ride['destinationLat']),
       destinationLng: _asDoubleOrNull(ride['destinationLng']),
-      grossAmount: _asDouble(ride['grossAmount']),
-      appFee: _asDouble(ride['appFee']),
-      netAmount: _asDouble(ride['netAmount']),
-      paymentMethodLabel: _asString(ride['paymentMethodLabel']),
+      grossAmount: _asDouble(
+        _firstValue(ride, const <String>['grossAmount', 'gross_amount']) ??
+            _firstValue(fare, const <String>['gross_amount', 'total_amount']),
+      ),
+      appFee: _asDouble(
+        _firstValue(ride, const <String>['appFee', 'app_fee']) ??
+            _firstValue(fare, const <String>['app_fee', 'service_fee']),
+      ),
+      netAmount: _asDouble(
+        _firstValue(ride, const <String>['netAmount', 'net_amount']) ??
+            _firstValue(fare, const <String>['net_amount', 'driver_amount']),
+      ),
+      paymentMethodLabel: _paymentLabel(
+        _firstValue(ride, const <String>[
+              'paymentMethodLabel',
+              'payment_method_label',
+              'paymentMethod',
+              'payment_method',
+              'paymentType',
+              'payment_type',
+            ]) ??
+            _firstValue(payment, const <String>[
+              'paymentMethodLabel',
+              'payment_method_label',
+              'paymentMethod',
+              'payment_method',
+              'label',
+              'method',
+              'type',
+              'name',
+            ]) ??
+            _firstValue(fare, const <String>[
+              'payment_method',
+              'paymentMethod',
+            ]),
+      ),
       polyline: _nullableString(ride['polyline']),
     );
   }
@@ -362,17 +459,53 @@ class RideHistoryApi {
 
   RideHistoryItem _mapRide(dynamic raw) {
     final map = _asMap(raw);
+    final payment = _asMap(map['payment'] ?? map['paymentInfo']);
     return RideHistoryItem(
       id: _asString(map['id']),
-      startedAt: _asDateTime(map['startedAt']),
-      endedAt: _asDateTime(map['endedAt']),
+      startedAt: _asDateTime(
+        _firstValue(map, const <String>[
+          'startedAt',
+          'started_at',
+          'acceptedAt',
+          'accepted_at',
+          'createdAt',
+          'created_at',
+        ]),
+      ),
+      endedAt: _asDateTime(
+        _firstValue(map, const <String>[
+          'endedAt',
+          'ended_at',
+          'completedAt',
+          'completed_at',
+          'finishedAt',
+          'finished_at',
+          'updatedAt',
+          'updated_at',
+        ]),
+      ),
       distanceKm: _asDouble(map['distanceKm']),
       origin: _asString(map['originAddress']),
       destination: _asString(map['destinationAddress']),
       netAmount: _asDouble(map['netAmount']),
       grossAmount: _asDouble(map['grossAmount']),
       appFee: _asDouble(map['appFee']),
-      paymentMethod: _paymentLabel(map['paymentMethodLabel']),
+      paymentMethod: _paymentLabel(
+        _firstValue(map, const <String>[
+              'paymentMethodLabel',
+              'payment_method_label',
+              'paymentMethod',
+              'payment_method',
+              'paymentType',
+              'payment_type',
+            ]) ??
+            _firstValue(payment, const <String>[
+              'label',
+              'method',
+              'type',
+              'name',
+            ]),
+      ),
       statusLabel: _statusLabel(map['status']),
     );
   }
@@ -442,14 +575,32 @@ class RideHistoryApi {
   }
 
   DateTime _asDateTime(dynamic value) {
+    if (value is num) {
+      final milliseconds =
+          value.abs() < 100000000000 ? value.toInt() * 1000 : value.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(
+        milliseconds,
+        isUtc: true,
+      ).toLocal();
+    }
     final parsed = DateTime.tryParse(_asString(value));
-    return parsed ?? DateTime.now();
+    // A API registra timestamps em UTC. A tela deve mostrar a hora local do
+    // motorista, não a hora crua do servidor.
+    return parsed?.toLocal() ?? DateTime.now();
   }
 
   DateTime? _asDateTimeOrNull(dynamic value) {
+    if (value is num) {
+      final milliseconds =
+          value.abs() < 100000000000 ? value.toInt() * 1000 : value.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(
+        milliseconds,
+        isUtc: true,
+      ).toLocal();
+    }
     final text = _asString(value);
     if (text.isEmpty) return null;
-    return DateTime.tryParse(text);
+    return DateTime.tryParse(text)?.toLocal();
   }
 
   int _asInt(dynamic value) {
@@ -474,6 +625,14 @@ class RideHistoryApi {
     return value.toString();
   }
 
+  dynamic _firstValue(Map<String, dynamic> map, List<String> keys) {
+    for (final key in keys) {
+      final value = map[key];
+      if (value != null && value.toString().trim().isNotEmpty) return value;
+    }
+    return null;
+  }
+
   String? _nullableString(dynamic value) {
     final text = _asString(value).trim();
     return text.isEmpty ? null : text;
@@ -496,9 +655,12 @@ class RideHistoryApi {
     if (normalized == 'CASH' || normalized.contains('DINHEIRO')) {
       return 'Dinheiro';
     }
+    if (normalized == 'PIX') return 'Pix';
     if (normalized.contains('CART') ||
         normalized.contains('CRÉDITO') ||
         normalized.contains('CREDITO') ||
+        normalized.contains('CREDIT') ||
+        normalized.contains('DEBIT') ||
         normalized.contains('CARD')) {
       return 'Pago via Cartão de Crédito no App';
     }

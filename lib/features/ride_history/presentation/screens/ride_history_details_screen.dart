@@ -1,21 +1,93 @@
 import 'package:flutter/material.dart';
 
+import '../../../../observability/app_observability.dart';
+import '../../data/ride_history_api.dart';
 import '../../domain/ride_history_models.dart';
 import 'ride_history_help_screen.dart';
 
-class RideHistoryDetailsScreen extends StatelessWidget {
+class RideHistoryDetailsScreen extends StatefulWidget {
   const RideHistoryDetailsScreen({super.key, required this.ride});
 
   final RideHistoryItem ride;
 
-  static const Color _bg = Color(0xFF000000);
+  // Shared by the detail body and its standalone presentation widgets below.
   static const Color _panel = Color(0xFF0B0B0D);
   static const Color _stroke = Color(0xFF232328);
   static const Color _primary = Color(0xFFC62F78);
 
   @override
+  State<RideHistoryDetailsScreen> createState() =>
+      _RideHistoryDetailsScreenState();
+}
+
+class _RideHistoryDetailsScreenState extends State<RideHistoryDetailsScreen> {
+  final RideHistoryApi _historyApi = RideHistoryApi();
+  RideHistoryDetail? _detail;
+
+  RideHistoryItem get ride => widget.ride;
+
+  static const Color _bg = Color(0xFF000000);
+  static const Color _primary = Color(0xFFC62F78);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    try {
+      final detail = await _historyApi.getHistoryDetail(ride.id);
+      if (mounted) setState(() => _detail = detail);
+    } catch (error, stackTrace) {
+      // Não interrompe a consulta ao histórico, mas registra a causa para que
+      // uma falha de contrato não seja mascarada pelo resumo da listagem.
+      AppObservability.recordError(
+        error,
+        stackTrace,
+        reason: 'ride_history_detail_load_failed',
+        context: <String, Object?>{'ride_id': ride.id},
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final durationMinutes = ride.duration.inMinutes;
+    final detail = _detail;
+    final startedAt = detail?.startedAt ?? ride.startedAt;
+    final endedAt = detail?.endedAt ?? ride.endedAt;
+    final durationMinutes =
+        detail != null && detail.durationMinutes > 0
+            ? detail.durationMinutes
+            : endedAt.difference(startedAt).inMinutes;
+    final distanceKm =
+        detail != null && detail.distanceKm > 0
+            ? detail.distanceKm
+            : ride.distanceKm;
+    final paymentMethod =
+        detail != null &&
+                detail.paymentMethodLabel.trim().isNotEmpty &&
+                detail.paymentMethodLabel != 'Método de pagamento não informado'
+            ? detail.paymentMethodLabel
+            : ride.paymentMethod;
+    final origin =
+        detail?.originAddress?.trim().isNotEmpty == true
+            ? detail!.originAddress!
+            : ride.origin;
+    final destination =
+        detail?.destinationAddress?.trim().isNotEmpty == true
+            ? detail!.destinationAddress!
+            : ride.destination;
+    final grossAmount =
+        detail != null && detail.grossAmount > 0
+            ? detail.grossAmount
+            : ride.grossAmount;
+    final appFee =
+        detail != null && detail.appFee > 0 ? detail.appFee : ride.appFee;
+    final netAmount =
+        detail != null && detail.netAmount > 0
+            ? detail.netAmount
+            : ride.netAmount;
     return Scaffold(
       backgroundColor: _bg,
       body: SafeArea(
@@ -93,11 +165,11 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                           _TimeIconCard(),
                           const SizedBox(height: 16),
                           _TripMetaBlock(
-                            dayLabel: _dayLabel(ride.startedAt),
-                            startTime: _timeLabel(ride.startedAt),
-                            endTime: _timeLabel(ride.endedAt),
+                            dayLabel: _dayLabel(startedAt),
+                            startTime: _timeLabel(startedAt),
+                            endTime: _timeLabel(endedAt),
                             durationMinutes: durationMinutes,
-                            distanceKm: ride.distanceKm,
+                            distanceKm: distanceKm,
                           ),
                         ],
                       )
@@ -107,11 +179,11 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                           const SizedBox(width: 16), // Espaçamento ajustado
                           Expanded(
                             child: _TripMetaBlock(
-                              dayLabel: _dayLabel(ride.startedAt),
-                              startTime: _timeLabel(ride.startedAt),
-                              endTime: _timeLabel(ride.endedAt),
+                              dayLabel: _dayLabel(startedAt),
+                              startTime: _timeLabel(startedAt),
+                              endTime: _timeLabel(endedAt),
                               durationMinutes: durationMinutes,
-                              distanceKm: ride.distanceKm,
+                              distanceKm: distanceKm,
                             ),
                           ),
                         ],
@@ -127,7 +199,7 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                     iconBg: const Color(0xFF2A0B24),
                     iconColor: _primary,
                     label: 'ORIGEM',
-                    value: ride.origin,
+                    value: origin,
                     showConnector: true,
                   ),
                   const SizedBox(
@@ -137,7 +209,7 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                     iconBg: const Color(0xFF222222),
                     iconColor: const Color(0xFF94A3B8), // Corrigido para cinza
                     label: 'DESTINO',
-                    value: ride.destination,
+                    value: destination,
                   ),
                 ],
               ),
@@ -160,19 +232,19 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 20),
                   _AmountLine(
                     label: 'Valor Bruto',
-                    value: _currency(ride.grossAmount),
+                    value: _currency(grossAmount),
                     valueColor: Colors.white,
                   ),
                   const SizedBox(height: 14),
                   _AmountLine(
                     label: 'Taxa App TMJ',
-                    value: '- ${_currency(ride.appFee)}',
+                    value: '- ${_currency(appFee)}',
                     valueColor: const Color(0xFFFF5E5E),
                   ),
                   const Divider(height: 32, color: Color(0xFF232328)),
                   _AmountLine(
                     label: 'Ganhos Líquidos',
-                    value: _currency(ride.netAmount),
+                    value: _currency(netAmount),
                     valueColor: _primary,
                     emphasize: true,
                   ),
@@ -189,7 +261,7 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                     child: Row(
                       children: [
                         Icon(
-                          ride.paymentMethod.toUpperCase().contains('DINHEIRO')
+                          paymentMethod.toUpperCase().contains('DINHEIRO')
                               ? Icons.attach_money_rounded
                               : Icons.credit_card_rounded,
                           color: const Color(0xFF94A3B8),
@@ -198,7 +270,7 @@ class RideHistoryDetailsScreen extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            ride.paymentMethod,
+                            paymentMethod,
                             style: const TextStyle(
                               color: Color(0xFF94A3B8),
                               fontSize: 12,
