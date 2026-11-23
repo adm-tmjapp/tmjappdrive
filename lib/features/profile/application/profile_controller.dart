@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../utils/strings.dart';
+import '../../../services/driver_foreground_service.dart';
 import '../domain/profile_models.dart';
 import '../domain/profile_repository.dart';
 
@@ -290,6 +291,7 @@ class ProfileController extends StateNotifier<ProfileState> {
     );
     try {
       await _repository.logout();
+      await DriverForegroundService.setActive(false);
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(Strings.prefToken);
       await prefs.remove(Strings.prefDriverName);

@@ -21,16 +21,16 @@ class ProfileSecurityScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     Future<void> openSupport() async {
       try {
-        final contact = await ref
-            .read(rideHistoryRepositoryProvider)
-            .getSupportContact();
-        final target = contact.chatUrl?.trim().isNotEmpty == true
-            ? contact.chatUrl!
-            : contact.whatsApp?.trim().isNotEmpty == true
-            ? 'https://wa.me/${contact.whatsApp!.replaceAll(RegExp(r'\D'), '')}'
-            : contact.phone?.trim().isNotEmpty == true
-            ? 'tel:${contact.phone}'
-            : null;
+        final contact =
+            await ref.read(rideHistoryRepositoryProvider).getSupportContact();
+        final target =
+            contact.chatUrl?.trim().isNotEmpty == true
+                ? contact.chatUrl!
+                : contact.whatsApp?.trim().isNotEmpty == true
+                ? 'https://wa.me/${contact.whatsApp!.replaceAll(RegExp(r'\D'), '')}'
+                : contact.phone?.trim().isNotEmpty == true
+                ? 'tel:${contact.phone}'
+                : null;
         if (target == null) {
           throw Exception('Canal de suporte indisponível.');
         }
@@ -56,80 +56,91 @@ class ProfileSecurityScreen extends ConsumerWidget {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
-        children: [
-          const SizedBox(height: 6),
-          const _SectionTitle('DOCUMENTOS E REGRAS'),
-          const SizedBox(height: 14),
-          _ActionCard(
-            icon: Icons.description_rounded,
-            title: 'Termos de Uso',
-            subtitle: 'Consulte as regras de uso do TMJ Drive',
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const TermsOfUseScreen()),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          _ActionCard(
-            icon: Icons.privacy_tip_rounded,
-            title: 'Política de Privacidade',
-            subtitle: security.privacyPolicyUrl,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+      // Em aparelhos que exibem/ocultam a navegação por gesto, o conteúdo
+      // precisa permanecer acima da área que o Android reserva para os
+      // botões. `maintainBottomViewPadding` evita que o rodapé seja coberto
+      // durante a transição dessa barra.
+      body: SafeArea(
+        top: false,
+        maintainBottomViewPadding: true,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+          children: [
+            const SizedBox(height: 6),
+            const _SectionTitle('DOCUMENTOS E REGRAS'),
+            const SizedBox(height: 14),
+            _ActionCard(
+              icon: Icons.description_rounded,
+              title: 'Termos de Uso',
+              subtitle: 'Consulte as regras de uso do TMJ Drive',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const TermsOfUseScreen()),
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 12),
-          _ActionCard(
-            icon: Icons.gavel_rounded,
-            title: 'Código de Conduta',
-            subtitle: security.termsUrl,
-            onTap: () => UrlLauncher.url(security.termsUrl),
-          ),
-          const SizedBox(height: 24),
-          const _SectionTitle('SEGURANÇA'),
-          const SizedBox(height: 14),
-          _ActionCard(
-            icon: Icons.lightbulb_outline_rounded,
-            title: 'Dicas de Segurança',
-            subtitle: 'Boas práticas para suas corridas',
-            onTap: () => UrlLauncher.url(security.privacyPolicyUrl),
-          ),
-          const SizedBox(height: 12),
-          _ActionCard(
-            icon: Icons.health_and_safety_outlined,
-            title: 'Seguro de Acidentes',
-            subtitle: 'Cobertura e orientações',
-            onTap: () => UrlLauncher.url(security.termsUrl),
-          ),
-          const SizedBox(height: 26),
-          _SupportCard(onTap: openSupport),
-          const SizedBox(height: 22),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: ProfileSecurityScreen._panel,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF1E3A5F)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline_rounded, color: Colors.white70),
-                const SizedBox(width: 10),
-                Text(
-                  'Versão ${security.appVersion}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+            const SizedBox(height: 12),
+            _ActionCard(
+              icon: Icons.privacy_tip_rounded,
+              title: 'Política de Privacidade',
+              subtitle: security.privacyPolicyUrl,
+              onTap:
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PrivacyPolicyScreen(),
+                    ),
                   ),
-                ),
-              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            _ActionCard(
+              icon: Icons.gavel_rounded,
+              title: 'Código de Conduta',
+              subtitle: security.termsUrl,
+              onTap: () => UrlLauncher.url(security.termsUrl),
+            ),
+            const SizedBox(height: 24),
+            const _SectionTitle('SEGURANÇA'),
+            const SizedBox(height: 14),
+            _ActionCard(
+              icon: Icons.lightbulb_outline_rounded,
+              title: 'Dicas de Segurança',
+              subtitle: 'Boas práticas para suas corridas',
+              onTap: () => UrlLauncher.url(security.privacyPolicyUrl),
+            ),
+            const SizedBox(height: 12),
+            _ActionCard(
+              icon: Icons.health_and_safety_outlined,
+              title: 'Seguro de Acidentes',
+              subtitle: 'Cobertura e orientações',
+              onTap: () => UrlLauncher.url(security.termsUrl),
+            ),
+            const SizedBox(height: 26),
+            _SupportCard(onTap: openSupport),
+            const SizedBox(height: 22),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: ProfileSecurityScreen._panel,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF1E3A5F)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline_rounded, color: Colors.white70),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Versão ${security.appVersion}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

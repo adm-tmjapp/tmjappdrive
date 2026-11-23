@@ -9,6 +9,7 @@ import '../data/dashboard_realtime_api.dart';
 import '../data/passenger_photo_url.dart';
 import '../domain/dashboard_models.dart';
 import '../../../services/ride_alert_notification_service.dart';
+import '../../../services/driver_foreground_service.dart';
 import '../../../observability/app_observability.dart';
 
 typedef NewRideRequestCallback = void Function(RideCardItem ride);
@@ -27,6 +28,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   bool _initialized = false;
   bool _isOnline = false;
   bool _isAppInForeground = true;
+  bool _isForegroundLocationServiceActive = false;
   bool _isSendingLocation = false;
   DateTime? _lastRideAlertAt;
   final Set<String> _alertedRideIds = <String>{};
@@ -78,9 +80,19 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   Future<void> updateOperationalState({required bool isOnline}) async {
     _isOnline = isOnline;
-    // GPS de alta precisão não deve continuar sendo solicitado enquanto a
-    // Activity está pausada. As novas corridas continuam chegando por FCM.
-    if (!isOnline || !_isAppInForeground) {
+    try {
+      await DriverForegroundService.setActive(isOnline);
+      _isForegroundLocationServiceActive = isOnline;
+    } catch (error, stackTrace) {
+      _isForegroundLocationServiceActive = false;
+      await AppObservability.recordError(
+        error,
+        stackTrace,
+        reason: 'driver_foreground_service_update_failed',
+        context: <String, Object?>{'is_online': isOnline},
+      );
+    }
+    if (!isOnline || !_canTrackLocation) {
       await _stopLocationTracking();
       return;
     }
@@ -119,6 +131,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   Future<void> dispose() async {
     WidgetsBinding.instance.removeObserver(this);
+    await DriverForegroundService.setActive(false);
     await _stopLocationTracking();
     await _tokenRefreshSubscription?.cancel();
     await _foregroundMessageSubscription?.cancel();
@@ -137,7 +150,12 @@ class DashboardRealtimeService with WidgetsBindingObserver {
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         _isAppInForeground = false;
-        unawaited(_stopLocationTracking());
+        // Com o serviço foreground de localização ativo, a operação continua
+        // durante navegação externa (Maps/YouTube) sem deixar o processo
+        // sujeito ao low-memory killer. Sem o serviço, interrompe com segurança.
+        if (!_isForegroundLocationServiceActive) {
+          unawaited(_stopLocationTracking());
+        }
         return;
     }
   }
@@ -179,7 +197,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   }
 
   Future<void> _startLocationTracking() async {
-    if (!_isAppInForeground || _locationTimer != null) return;
+    if (!_canTrackLocation || _locationTimer != null) return;
 
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -196,7 +214,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
       }
 
       await _captureAndSendCurrentPosition();
-      if (!_isAppInForeground || !_isOnline) return;
+      if (!_canTrackLocation) return;
       _locationTimer = Timer.periodic(
         const Duration(seconds: 10),
         (_) => unawaited(_captureAndSendCurrentPosition()),
@@ -219,12 +237,12 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   }
 
   Future<void> _captureAndSendCurrentPosition() async {
-    if (!_isAppInForeground || !_isOnline) return;
+    if (!_canTrackLocation) return;
     try {
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.bestForNavigation,
       );
-      if (!_isAppInForeground || !_isOnline) return;
+      if (!_canTrackLocation) return;
       await _sendLocation(position);
     } catch (error, stackTrace) {
       // Um callback de timer não pode deixar uma exceção de plataforma sem
@@ -408,6 +426,9 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     if (!value.isFinite) return null;
     return value;
   }
+
+  bool get _canTrackLocation =>
+      _isOnline && (_isAppInForeground || _isForegroundLocationServiceActive);
 
   double? _nonNegativeFiniteValue(double value) {
     if (!value.isFinite || value < 0) return null;
