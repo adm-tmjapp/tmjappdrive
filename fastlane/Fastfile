@@ -4,9 +4,9 @@ platform :android do
   desc "Gera o AAB assinado e publica no teste interno do Google Play"
   lane :internal do
     package_name = ENV.fetch("PLAY_PACKAGE_NAME", "br.com.tmjapp.tmjapp.drive.tmjappdrive")
-    version_name = ENV.fetch("VERSION_NAME", "1.0.2")
+    version_name = ENV.fetch("VERSION_NAME", "1.0.12")
     # O código 1 já foi publicado; mantenha incremento para permitir novas versões.
-    version_code = ENV.fetch("VERSION_CODE", "6")
+    version_code = ENV.fetch("VERSION_CODE", "23")
     aab_path = "build/app/outputs/bundle/release/app-release.aab"
     json_key_data = ENV.fetch("PLAY_JSON_KEY_DATA")
 

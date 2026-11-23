@@ -15,8 +15,8 @@ if [[ -z "${PLAY_JSON_KEY_DATA:-}" ]]; then
 fi
 
 export PLAY_PACKAGE_NAME="${PLAY_PACKAGE_NAME:-br.com.tmjapp.tmjapp.drive.tmjappdrive}"
-export VERSION_NAME="${VERSION_NAME:-1.0.2}"
-export VERSION_CODE="${VERSION_CODE:-6}"
+export VERSION_NAME="${VERSION_NAME:-1.0.12}"
+export VERSION_CODE="${VERSION_CODE:-23}"
 
 bundle install
 bundle exec fastlane android internal
