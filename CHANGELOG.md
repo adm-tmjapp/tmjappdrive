@@ -1,5 +1,13 @@
 # Histórico de versões — TMJApp Motorista
 
+## 1.0.13+24 — 26/11/2026
+
+- Corrigidas as notificações de aprovação e rejeição de documentos.
+- Corrigida a exibição da foto do passageiro nas corridas.
+- Corrigido o envio e registro da avaliação do passageiro.
+- Melhorada a seleção e confirmação de endereços no mapa.
+- Mantido o motorista disponível ao alternar para outros aplicativos.
+
 ## 1.0.8+16 — 23/10/2026
 
 - Corrigida a identificação do veículo no passo 7 do onboarding.
