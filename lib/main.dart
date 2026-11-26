@@ -23,6 +23,13 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         rideId: message.data['rideId']?.toString() ?? '',
         pickupAddress: message.data['pickupAddress']?.toString() ?? '',
       );
+    } else if (message.data['type'] == 'DRIVER_DOCUMENT_STATUS') {
+      final approved = message.data['status'] == 'APPROVED';
+      await RideAlertNotificationService.showDocumentStatus(
+        title: approved ? 'Documento aprovado' : 'Documento rejeitado',
+        body: approved ? 'Seu documento foi aprovado.' : 'Seu documento foi rejeitado.',
+        id: message.data['documentId']?.toString() ?? 'document-status',
+      );
     }
   } catch (error, stackTrace) {
     await AppObservability.recordError(

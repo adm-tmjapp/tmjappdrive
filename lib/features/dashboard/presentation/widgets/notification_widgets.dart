@@ -101,6 +101,11 @@ class NotificationCenter extends ChangeNotifier {
 
   int get unreadCount => _notifications.where((item) => item.isUnread).length;
 
+  void addDocumentStatus({required String id, required String title, required String description}) {
+    _notifications.insert(0, NotificationModel(id: id, title: title, description: description, time: 'Agora', icon: Icons.description_outlined, iconColor: AppColors.primaryAccent, isUnread: true, isToday: true));
+    notifyListeners();
+  }
+
   void markAsRead(String id) {
     final index = _notifications.indexWhere((item) => item.id == id);
     if (index == -1 || !_notifications[index].isUnread) return;

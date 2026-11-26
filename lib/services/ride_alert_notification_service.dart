@@ -7,6 +7,7 @@ class RideAlertNotificationService {
 
   static const String channelId = 'tmj_new_rides';
   static const String channelName = 'Novas corridas';
+  static const String documentChannelId = 'tmj_documents';
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -41,8 +42,25 @@ class RideAlertNotificationService {
         enableVibration: true,
       ),
     );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(documentChannelId, 'Documentos', importance: Importance.high, playSound: true),
+    );
 
     _initialized = true;
+  }
+
+  static Future<void> showDocumentStatus({required String title, required String body, required String id}) async {
+    await initialize();
+    await _plugin.show(
+      id: _notificationId(id),
+      title: title,
+      body: body,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(documentChannelId, 'Documentos', importance: Importance.high, priority: Priority.high, playSound: true),
+        iOS: DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true),
+      ),
+      payload: id,
+    );
   }
 
   static Future<void> showNewRide(RideCardItem ride) async {

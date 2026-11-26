@@ -11,6 +11,7 @@ import '../domain/dashboard_models.dart';
 import '../../../services/ride_alert_notification_service.dart';
 import '../../../services/driver_foreground_service.dart';
 import '../../../observability/app_observability.dart';
+import '../presentation/widgets/notification_widgets.dart';
 
 typedef NewRideRequestCallback = void Function(RideCardItem ride);
 
@@ -289,6 +290,16 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   void _handleRemoteMessage(RemoteMessage message) {
     final data = message.data;
+    if (data['type'] == 'DRIVER_DOCUMENT_STATUS') {
+      final approved = data['status'] == 'APPROVED';
+      final documentType = data['documentType']?.toString() ?? 'documento';
+      final reason = data['reason']?.toString() ?? '';
+      final title = approved ? 'Documento aprovado' : 'Documento rejeitado';
+      final body = approved ? 'Seu documento $documentType foi aprovado.' : 'Seu documento $documentType foi rejeitado.${reason.isEmpty ? '' : ' Motivo: $reason'}';
+      NotificationCenter.instance.addDocumentStatus(id: data['documentId']?.toString() ?? DateTime.now().toIso8601String(), title: title, description: body);
+      unawaited(RideAlertNotificationService.showDocumentStatus(title: title, body: body, id: data['documentId']?.toString() ?? 'document-status'));
+      return;
+    }
     if (data['type'] != 'NEW_RIDE_REQUEST') return;
     debugPrint('[DashboardRealtimeService] NEW_RIDE_REQUEST data=$data');
     final pickup = _mapValue(data['pickup']);
