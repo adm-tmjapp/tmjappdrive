@@ -81,6 +81,18 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   Future<void> updateOperationalState({required bool isOnline}) async {
     _isOnline = isOnline;
+
+    // O dashboard pode restaurar o status ONLINE logo após o login. Nesse
+    // momento a permissão de localização pode ter sido revogada ou ainda não
+    // concedida. Não tente iniciar um foreground service de localização sem
+    // essa permissão: no Android 14+ isso pode encerrar o processo com uma
+    // SecurityException.
+    if (isOnline && !await _hasLocationPermission()) {
+      _isForegroundLocationServiceActive = false;
+      await _stopLocationTracking();
+      return;
+    }
+
     try {
       await DriverForegroundService.setActive(isOnline);
       _isForegroundLocationServiceActive = isOnline;
@@ -99,6 +111,27 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     }
 
     await _startLocationTracking();
+  }
+
+  Future<bool> _hasLocationPermission() async {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return true;
+    }
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return false;
+      final permission = await Geolocator.checkPermission();
+      return permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
+    } catch (error, stackTrace) {
+      await AppObservability.recordError(
+        error,
+        stackTrace,
+        reason: 'location_permission_check_failed',
+      );
+      return false;
+    }
   }
 
   /// Valida os pré-requisitos antes de confirmar que o motorista ficará online.
