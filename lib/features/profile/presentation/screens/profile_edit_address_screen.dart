@@ -24,8 +24,8 @@ class _ProfileEditAddressScreenState
   static const Color _border = Color(0xFF1F2C45);
   static const Color _muted = Color(0xFF9CA3AF);
   static const Color _primary = Color(0xFFD62D86);
-  static const CameraPosition _spCamera = CameraPosition(
-    target: LatLng(-23.55052, -46.633308),
+  static const CameraPosition _defaultCamera = CameraPosition(
+    target: LatLng(-8.0476, -34.8770),
     zoom: 12,
   );
 
@@ -51,6 +51,7 @@ class _ProfileEditAddressScreenState
         currentAddress.longitude!,
       );
     }
+    unawaited(_loadInitialMapLocation());
     _loadHistory();
   }
 
@@ -89,6 +90,37 @@ class _ProfileEditAddressScreenState
       _showInfo('Nao foi possivel obter sua localizacao.');
     } finally {
       if (mounted) setState(() => _loadingLocation = false);
+    }
+  }
+
+  Future<void> _loadInitialMapLocation() async {
+    if (_selectedLatLng != null) return;
+
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null && mounted && _selectedLatLng == null) {
+        setState(
+          () =>
+              _selectedLatLng = LatLng(lastKnown.latitude, lastKnown.longitude),
+        );
+        return;
+      }
+
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.medium,
+      );
+      if (!mounted || _selectedLatLng != null) return;
+      setState(
+        () => _selectedLatLng = LatLng(position.latitude, position.longitude),
+      );
+    } catch (_) {
+      // Keep the regional fallback camera when location is unavailable.
     }
   }
 
@@ -201,7 +233,7 @@ class _ProfileEditAddressScreenState
                     camera:
                         _selectedLatLng != null
                             ? CameraPosition(target: _selectedLatLng!, zoom: 15)
-                            : _spCamera,
+                            : _defaultCamera,
                     onMapReady: (c) {
                       if (!_mapController.isCompleted) {
                         _mapController.complete(c);
@@ -491,7 +523,7 @@ class _ActionTile extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: _StaticMap(
-                    camera: _ProfileEditAddressScreenState._spCamera,
+                    camera: _ProfileEditAddressScreenState._defaultCamera,
                     darkOverlay: true,
                     marker: null,
                     onTap: null,
