@@ -18,6 +18,19 @@ import androidx.core.app.NotificationCompat
 class DriverForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // O Android pode remover a Activity ao deslizar o app da lista de
+        // recentes. Enquanto o motorista continua online, rearmamos o
+        // serviço para manter o processo disponível para novas corridas.
+        val restartIntent = Intent(applicationContext, DriverForegroundService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(restartIntent)
+        } else {
+            startService(restartIntent)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -29,7 +42,7 @@ class DriverForegroundService : Service() {
         } else {
             startForeground(notificationId, createNotification())
         }
-        return START_STICKY
+        return START_REDELIVER_INTENT
     }
 
     private fun createNotificationChannel() {
