@@ -32,6 +32,7 @@ class _ProfilePersonalDataScreenState
   late final TextEditingController _emailController;
   late final TextEditingController _phoneController;
   late final TextEditingController _cpfController;
+  late final bool _cpfIsMasked;
 
   final _phoneMask = MaskTextInputFormatter(mask: '(##) #####-####');
   final _cpfMask = MaskTextInputFormatter(mask: '###.###.###-##');
@@ -42,6 +43,7 @@ class _ProfilePersonalDataScreenState
     _nameController = TextEditingController(text: widget.profile.name);
     _emailController = TextEditingController(text: widget.profile.email);
     _phoneController = TextEditingController(text: widget.profile.phone);
+    _cpfIsMasked = widget.profile.cpfMasked?.contains('*') ?? false;
     _cpfController = TextEditingController(
       text: widget.profile.cpfMasked ?? '',
     );
@@ -196,12 +198,18 @@ class _ProfilePersonalDataScreenState
                 child: TextFormField(
                   controller: _cpfController,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [_cpfMask],
+                  readOnly: _cpfIsMasked,
+                  inputFormatters: _cpfIsMasked ? const [] : [_cpfMask],
                   style: const TextStyle(color: Colors.white),
-                  decoration: _inputDecoration(
-                    '000.000.000-00',
-                  ).copyWith(suffixIcon: const Icon(Icons.badge_outlined)),
+                  decoration: _inputDecoration('000.000.000-00').copyWith(
+                    suffixIcon: Icon(
+                      _cpfIsMasked
+                          ? Icons.lock_outline_rounded
+                          : Icons.badge_outlined,
+                    ),
+                  ),
                   validator: (value) {
+                    if (_cpfIsMasked) return null;
                     final digits = value?.replaceAll(RegExp(r'\D'), '') ?? '';
                     if (digits.length != 11) return 'CPF invalido.';
                     return null;
@@ -288,10 +296,13 @@ class _ProfilePersonalDataScreenState
                                 name: _nameController.text.trim(),
                                 email: _emailController.text.trim(),
                                 phone: _phoneController.text.trim(),
-                                cpf: _cpfController.text.replaceAll(
-                                  RegExp(r'\D'),
-                                  '',
-                                ),
+                                cpf:
+                                    _cpfIsMasked
+                                        ? null
+                                        : _cpfController.text.replaceAll(
+                                          RegExp(r'\D'),
+                                          '',
+                                        ),
                               ),
                             );
                             if (!context.mounted || !updated) return;

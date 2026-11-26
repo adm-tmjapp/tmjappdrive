@@ -264,14 +264,14 @@ class DriverProfileUpdateInput {
   final String name;
   final String email;
   final String phone;
-  final String cpf;
+  final String? cpf;
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'name': name,
       'email': email,
       'phone': phone,
-      'cpf': cpf,
+      if (cpf != null) 'cpf': cpf,
     };
   }
 }
