@@ -82,9 +82,9 @@ class _ProfileEditAddressScreenState
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
       );
-      _applySelectedLocation(
+      await _reverseAndSelect(
         LatLng(position.latitude, position.longitude),
-        label: 'Localizacao atual',
+        fallbackLabel: 'Localizacao atual',
       );
     } catch (_) {
       _showInfo('Nao foi possivel obter sua localizacao.');
@@ -145,6 +145,28 @@ class _ProfileEditAddressScreenState
       );
     });
     _animateMap(latLng);
+  }
+
+  Future<void> _reverseAndSelect(LatLng latLng, {String? fallbackLabel}) async {
+    setState(() {
+      _selectedLatLng = latLng;
+    });
+    _animateMap(latLng);
+
+    try {
+      final address = await ref
+          .read(profileControllerProvider.notifier)
+          .reverseAddress(
+            latitude: latLng.latitude,
+            longitude: latLng.longitude,
+          );
+      if (!mounted) return;
+      setState(() => _selectedAddress = address);
+    } catch (_) {
+      if (!mounted) return;
+      _applySelectedLocation(latLng, label: fallbackLabel);
+      _showInfo('Nao foi possivel identificar o endereco neste ponto.');
+    }
   }
 
   Future<void> _animateMap(LatLng target) async {
@@ -240,9 +262,11 @@ class _ProfileEditAddressScreenState
                       }
                     },
                     onTap:
-                        (point) => _applySelectedLocation(
-                          point,
-                          label: 'Selecionado no mapa',
+                        (point) => unawaited(
+                          _reverseAndSelect(
+                            point,
+                            fallbackLabel: 'Selecionado no mapa',
+                          ),
                         ),
                   ),
                   if (_searchController.text.trim().isNotEmpty) ...[

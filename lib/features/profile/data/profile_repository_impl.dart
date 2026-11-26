@@ -52,6 +52,14 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
+  Future<DriverProfileAddress> reverseAddress({
+    required double latitude,
+    required double longitude,
+  }) {
+    return _api.reverseAddress(latitude: latitude, longitude: longitude);
+  }
+
+  @override
   Future<List<DriverProfileAddress>> getAddressHistory() async {
     return _api.getAddressHistory();
   }

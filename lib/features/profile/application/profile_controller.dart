@@ -111,6 +111,13 @@ class ProfileController extends StateNotifier<ProfileState> {
     return _repository.searchAddresses(query);
   }
 
+  Future<DriverProfileAddress> reverseAddress({
+    required double latitude,
+    required double longitude,
+  }) {
+    return _repository.reverseAddress(latitude: latitude, longitude: longitude);
+  }
+
   Future<List<DriverProfileAddress>> getAddressHistory() async {
     return _repository.getAddressHistory();
   }

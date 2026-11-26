@@ -6,6 +6,11 @@ abstract class ProfileRepository {
   Future<DriverProfilePayload> getProfilePayload();
   Future<DriverProfileAddress?> getAddress();
   Future<List<DriverProfileAddress>> searchAddresses(String query);
+
+  Future<DriverProfileAddress> reverseAddress({
+    required double latitude,
+    required double longitude,
+  });
   Future<List<DriverProfileAddress>> getAddressHistory();
   Future<void> updateAddress(DriverProfileAddress address);
   Future<void> updateProfile(DriverProfileUpdateInput input);

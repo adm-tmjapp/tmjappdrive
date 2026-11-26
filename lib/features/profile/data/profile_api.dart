@@ -221,6 +221,27 @@ class ProfileApi {
         .toList();
   }
 
+  Future<DriverProfileAddress> reverseAddress({
+    required double latitude,
+    required double longitude,
+  }) async {
+    final response = await _baseApi.get(
+      Uri(
+        path: 'v2/locations/reverse',
+        queryParameters: <String, String>{
+          'lat': latitude.toString(),
+          'lng': longitude.toString(),
+        },
+      ),
+      headers: await _baseApi.getHeaders(),
+    );
+    final payload = _parsePayload(
+      response,
+      fallbackError: 'Nao foi possivel identificar o endereco selecionado.',
+    );
+    return _mapAddress(payload);
+  }
+
   Future<List<DriverProfileAddress>> getAddressHistory() async {
     final response = await _baseApi.get(
       Uri(path: 'v2/driver/profile/address-history'),
