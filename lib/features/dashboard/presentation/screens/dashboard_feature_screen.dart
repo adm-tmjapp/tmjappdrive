@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../application/dashboard_providers.dart';
 import '../../application/dashboard_controller.dart';
 import '../../domain/dashboard_models.dart';
 import 'package:tmjappdrive/screens/auth/sign_in_screen.dart';
+import 'package:tmjappdrive/screens/auth/bloc/login_bloc.dart';
+import 'package:tmjappdrive/repository/auth_repository.dart';
 import 'dashboard_active_ride_screen.dart';
 import '../../../profile/presentation/screens/profile_feature_screen.dart';
 import '../../../ride_history/presentation/screens/ride_history_screen.dart';
@@ -99,9 +102,10 @@ class _DashboardFeatureScreenState extends ConsumerState<DashboardFeatureScreen>
           content: SingleChildScrollView(
             child: _NewRequestCard(
               ride: ride,
-              onAccept: () => closeAnd(() {
-                unawaited(controller.acceptRide(ride.id));
-              }),
+              onAccept:
+                  () => closeAnd(() {
+                    unawaited(controller.acceptRide(ride.id));
+                  }),
               onReject: () => closeAnd(() => controller.rejectRide(ride.id)),
               onExpire: () => closeAnd(() => controller.rejectRide(ride.id)),
             ),
@@ -173,7 +177,16 @@ class _DashboardFeatureScreenState extends ConsumerState<DashboardFeatureScreen>
                   if (newError == DashboardController.sessionExpiredMessage ||
                       newError == DashboardController.driverNotFoundMessage) {
                     Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const SignInScreen()),
+                      MaterialPageRoute(
+                        builder:
+                            (_) => BlocProvider(
+                              create:
+                                  (_) => LoginBloc(
+                                    authRepository: AuthRepository(),
+                                  ),
+                              child: const SignInScreen(),
+                            ),
+                      ),
                       (_) => false,
                     );
                   }
@@ -321,12 +334,12 @@ class _DashboardFeatureScreenState extends ConsumerState<DashboardFeatureScreen>
                         else
                           _NewRequestCard(
                             ride: featuredRide,
-                            onAccept: () =>
-                                controller.acceptRide(featuredRide.id),
-                            onReject: () =>
-                                controller.rejectRide(featuredRide.id),
-                            onExpire: () =>
-                                controller.rejectRide(featuredRide.id),
+                            onAccept:
+                                () => controller.acceptRide(featuredRide.id),
+                            onReject:
+                                () => controller.rejectRide(featuredRide.id),
+                            onExpire:
+                                () => controller.rejectRide(featuredRide.id),
                           ),
                         const SizedBox(height: 24),
                       ],
@@ -439,26 +452,31 @@ class _HeaderRow extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(26),
-            child: provider == null
-                ? const Icon(Icons.person, color: Color(0xFF18412F), size: 36)
-                : Image(
-                    image: provider,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, error, stackTrace) {
-                      unawaited(
-                        AppObservability.recordError(
-                          error,
-                          stackTrace ?? StackTrace.current,
-                          reason: 'profile_image_load_failed',
-                        ),
-                      );
-                      return const Icon(
-                        Icons.person,
-                        color: Color(0xFF18412F),
-                        size: 36,
-                      );
-                    },
-                  ),
+            child:
+                provider == null
+                    ? const Icon(
+                      Icons.person,
+                      color: Color(0xFF18412F),
+                      size: 36,
+                    )
+                    : Image(
+                      image: provider,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, error, stackTrace) {
+                        unawaited(
+                          AppObservability.recordError(
+                            error,
+                            stackTrace ?? StackTrace.current,
+                            reason: 'profile_image_load_failed',
+                          ),
+                        );
+                        return const Icon(
+                          Icons.person,
+                          color: Color(0xFF18412F),
+                          size: 36,
+                        );
+                      },
+                    ),
           ),
         ),
         const SizedBox(width: 14),
@@ -503,11 +521,12 @@ class _HeaderRow extends StatelessWidget {
                       minHeight: 48,
                       minWidth: 48,
                     ),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => const NotificationsScreen(),
-                      ),
-                    ),
+                    onPressed:
+                        () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) => const NotificationsScreen(),
+                          ),
+                        ),
                     icon: const Icon(
                       Icons.notifications_none_outlined,
                       color: Colors.white,
@@ -600,30 +619,32 @@ class _StatusCard extends StatelessWidget {
               height: 32,
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: isOnline
-                    ? const Color(0xFF5C0C3A)
-                    : const Color(0xFF2A2A2A),
+                color:
+                    isOnline
+                        ? const Color(0xFF5C0C3A)
+                        : const Color(0xFF2A2A2A),
                 borderRadius: BorderRadius.circular(32),
                 border: Border.all(
-                  color: isOnline
-                      ? const Color(0xFF7F2057)
-                      : const Color(0xFF475569),
+                  color:
+                      isOnline
+                          ? const Color(0xFF7F2057)
+                          : const Color(0xFF475569),
                   width: 1.5,
                 ),
               ),
               child: AnimatedAlign(
                 duration: const Duration(milliseconds: 200),
-                alignment: isOnline
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
+                alignment:
+                    isOnline ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
                   width: 24,
                   height: 24,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: isOnline
-                        ? const Color(0xFFC62F78)
-                        : const Color(0xFF94A3B8),
+                    color:
+                        isOnline
+                            ? const Color(0xFFC62F78)
+                            : const Color(0xFF94A3B8),
                   ),
                 ),
               ),
@@ -755,12 +776,14 @@ class _NewRequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final origin = ride.pickupAddress.isNotEmpty
-        ? ride.pickupAddress
-        : _origin(ride.route);
-    final destination = ride.dropoffAddress.isNotEmpty
-        ? ride.dropoffAddress
-        : _destination(ride.route);
+    final origin =
+        ride.pickupAddress.isNotEmpty
+            ? ride.pickupAddress
+            : _origin(ride.route);
+    final destination =
+        ride.dropoffAddress.isNotEmpty
+            ? ride.dropoffAddress
+            : _destination(ride.route);
     final distanceLabel = _distance(ride);
 
     return Column(
@@ -1051,13 +1074,13 @@ class _AcceptedRideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final destination = ride.dropoffAddress.isNotEmpty
-        ? ride.dropoffAddress
-        : _destination(ride.route);
+    final destination =
+        ride.dropoffAddress.isNotEmpty
+            ? ride.dropoffAddress
+            : _destination(ride.route);
     final pickupDistance = '${_distance(ride)} KM PARA O EMBARQUE';
-    final passengerLabel = ride.isPassenger
-        ? 'Passageiro aguardando'
-        : ride.type;
+    final passengerLabel =
+        ride.isPassenger ? 'Passageiro aguardando' : ride.type;
     final etaLabel = ride.etaMin > 0 ? '${ride.etaMin} MIN' : '--';
 
     return Column(
@@ -1341,9 +1364,10 @@ class _DispatchCountdownState extends State<_DispatchCountdown> {
 
   @override
   Widget build(BuildContext context) {
-    final color = _remaining.inSeconds <= 5
-        ? const Color(0xFFF97316)
-        : const Color(0xFFC62F78);
+    final color =
+        _remaining.inSeconds <= 5
+            ? const Color(0xFFF97316)
+            : const Color(0xFFC62F78);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

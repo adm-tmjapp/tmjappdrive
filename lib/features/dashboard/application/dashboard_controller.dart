@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/dashboard_api.dart';
@@ -9,6 +10,7 @@ import 'dashboard_realtime_service.dart';
 import 'dashboard_state.dart';
 import '../../../utils/strings.dart';
 import '../../../observability/app_observability.dart';
+import '../../../services/driver_session_service.dart';
 
 class DashboardController extends StateNotifier<DashboardState> {
   static const String serviceUnavailableMessage = 'Serviço indisponível';
@@ -102,19 +104,8 @@ class DashboardController extends StateNotifier<DashboardState> {
         },
       );
       await _realtimeService.updateOperationalState(isOnline: false);
-      if (error.statusCode == 401 ||
-          error.statusCode == 403 ||
-          error.code == 'DRIVER_NOT_FOUND') {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(Strings.prefToken);
-        state = state.copyWith(
-          isLoading: false,
-          availability: DriverAvailability.offline,
-          error:
-              error.code == 'DRIVER_NOT_FOUND'
-                  ? driverNotFoundMessage
-                  : sessionExpiredMessage,
-        );
+      if (isSessionInvalid(error)) {
+        await _endInvalidSession(error);
         return;
       }
       state = state.copyWith(
@@ -177,6 +168,10 @@ class DashboardController extends StateNotifier<DashboardState> {
         },
       );
       await _realtimeService.updateOperationalState(isOnline: false);
+      if (isSessionInvalid(error)) {
+        await _endInvalidSession(error);
+        return;
+      }
       state = state.copyWith(
         availability: current,
         error:
@@ -249,6 +244,11 @@ class DashboardController extends StateNotifier<DashboardState> {
         return;
       }
 
+      if (isSessionInvalid(error)) {
+        await _endInvalidSession(error, clearLiveRideRequest: true);
+        return;
+      }
+
       state = state.copyWith(
         isLoading: false,
         availability: DriverAvailability.offline,
@@ -293,6 +293,31 @@ class DashboardController extends StateNotifier<DashboardState> {
 
   void _handleNewRideRequest(RideCardItem ride) {
     state = state.copyWith(liveRideRequest: ride, clearError: true);
+  }
+
+  @visibleForTesting
+  static bool isSessionInvalid(DashboardApiException error) {
+    return error.statusCode == 401 ||
+        error.statusCode == 403 ||
+        error.code == 'DRIVER_NOT_FOUND';
+  }
+
+  Future<void> _endInvalidSession(
+    DashboardApiException error, {
+    bool clearLiveRideRequest = false,
+  }) async {
+    await _realtimeService.updateOperationalState(isOnline: false);
+    await DriverSessionService.clearExpiredSession();
+
+    state = state.copyWith(
+      isLoading: false,
+      availability: DriverAvailability.offline,
+      error:
+          error.code == 'DRIVER_NOT_FOUND'
+              ? driverNotFoundMessage
+              : sessionExpiredMessage,
+      clearLiveRideRequest: clearLiveRideRequest,
+    );
   }
 
   @override
