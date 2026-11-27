@@ -13,12 +13,17 @@ class DriverForegroundService {
   static const MethodChannel _channel = MethodChannel(
     'br.com.tmjapp.tmjapp.drive/driver_foreground_service',
   );
+  static bool? _isActive;
 
   static Future<void> setActive(bool active) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    // O dashboard pode sincronizar o mesmo estado mais de uma vez. Não
+    // reiniciamos o serviço nem republicamos a notificação nesse caso.
+    if (_isActive == active) return;
 
     try {
       await _channel.invokeMethod<void>(active ? 'start' : 'stop');
+      _isActive = active;
     } on MissingPluginException {
       // Não há implementação nativa em testes de widget ou desktop.
     } on PlatformException {

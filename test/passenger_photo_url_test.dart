@@ -77,4 +77,19 @@ void main() {
       );
     },
   );
+
+  test('lê profile_picture e URL pública no contrato mais recente', () {
+    expect(
+      resolvePassengerPhotoUrl(<String, dynamic>{
+        'passenger_data': <String, dynamic>{
+          'account': <String, dynamic>{
+            'profile_picture': <String, dynamic>{
+              'public_url': '/uploads/passengers/bruna.jpg',
+            },
+          },
+        },
+      }),
+      'https://api.tmjapp.com.br/uploads/passengers/bruna.jpg',
+    );
+  });
 }

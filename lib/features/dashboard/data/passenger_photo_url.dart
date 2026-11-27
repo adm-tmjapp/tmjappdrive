@@ -22,6 +22,10 @@ String? resolvePassengerPhotoUrl(Object? passenger, {Object? ride}) {
       'image',
       'profileImage',
       'profile_image',
+      'profilePicture',
+      'profile_picture',
+      'profilePic',
+      'profile_pic',
       'photoPath',
       'photo_path',
       'avatarPath',
@@ -131,6 +135,13 @@ List<Map<String, dynamic>> _relatedMaps(List<Object?> sources) {
     'passengerUser',
     'profile',
     'user',
+    'account',
+    'passengerData',
+    'passenger_data',
+    'riderProfile',
+    'rider_profile',
+    'customerProfile',
+    'customer_profile',
   ];
   final result = <Map<String, dynamic>>[];
   final pending = <Map<String, dynamic>>[
@@ -170,6 +181,11 @@ String? _photoValue(Object? value) {
         map['path'],
         map['fileUrl'],
         map['file_url'],
+        map['downloadUrl'],
+        map['download_url'],
+        map['publicUrl'],
+        map['public_url'],
+        map['uri'],
       ]),
     );
   }
