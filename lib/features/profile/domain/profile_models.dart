@@ -236,6 +236,17 @@ class DriverProfileAddress {
     return formattedAddress.split(' - ').skip(1).join(' - ').trim();
   }
 
+  bool get hasRequiredProfileFields =>
+      [
+        formattedAddress,
+        street,
+        number,
+        district,
+        city,
+      ].every((value) => value?.trim().isNotEmpty == true) &&
+      RegExp(r'^[A-Za-z]{2}$').hasMatch(state?.trim() ?? '') &&
+      RegExp(r'^\d{5}-?\d{3}$').hasMatch(zipCode?.trim() ?? '');
+
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'street': street,

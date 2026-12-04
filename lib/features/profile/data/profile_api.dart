@@ -199,7 +199,7 @@ class ProfileApi {
 
   Future<List<DriverProfileAddress>> searchAddresses(String query) async {
     final response = await _baseApi.get(
-      Uri(path: 'v2/locations/search?q=${Uri.encodeQueryComponent(query)}'),
+      Uri(path: 'v2/locations/search', queryParameters: {'q': query.trim()}),
       headers: await _baseApi.getHeaders(),
     );
     final body = _decodeBody(response.body);
@@ -273,7 +273,12 @@ class ProfileApi {
       headers: await _baseApi.getHeaders(),
       body: jsonEncode(address.toJson()),
     );
-    _parsePayload(response, fallbackError: 'Falha ao atualizar endereco.');
+    if (response.statusCode == 422) {
+      throw const ProfileApiException(
+        'Confira os dados do endereço e a localização no mapa antes de salvar.',
+      );
+    }
+    _parsePayload(response, fallbackError: 'Falha ao atualizar endereço.');
   }
 
   Future<void> updateProfile(DriverProfileUpdateInput input) async {
@@ -314,7 +319,20 @@ class ProfileApi {
       headers: await _baseApi.getHeaders(),
     );
 
-    _parsePayload(response, fallbackError: 'Falha ao ativar veiculo.');
+    if (response.statusCode >= 400) {
+      try {
+        final body = _decodeBody(response.body);
+        if (body['error'] == 'DOCUMENTATION_PENDING' ||
+            body['code'] == 'DOCUMENTATION_PENDING') {
+          throw const ProfileApiException(
+            'A ativação foi bloqueada pela documentação do veículo. Confira os documentos deste veículo. Se estiverem aprovados, fale com o suporte.',
+          );
+        }
+      } on FormatException {
+        throw const ProfileApiException('Não foi possível ativar o veículo.');
+      }
+    }
+    _parsePayload(response, fallbackError: 'Falha ao ativar o veículo.');
   }
 
   Future<void> uploadVehiclePhoto(String vehicleId, String filePath) async {
