@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:http/http.dart' show Response;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../api/auth_api.dart';
 import '../data/api_response.dart';
@@ -6,10 +7,10 @@ import '../data/response_login.dart';
 import '../utils/strings.dart';
 
 class AuthRepository {
-  final Authapi auth = Authapi();
+  final Authapi auth;
   SharedPreferences? prefs;
 
-  AuthRepository() {
+  AuthRepository({Authapi? auth}) : auth = auth ?? Authapi() {
     initData();
   }
 
@@ -60,7 +61,23 @@ class AuthRepository {
     return login;
   }
 
+  static String? rateLimitMessage(Response? response) {
+    if (response?.statusCode != 429) return null;
+    final seconds = int.tryParse(
+      response?.headers['retry-after']?.trim() ?? '',
+    );
+    if (seconds != null && seconds > 0 && seconds <= 86400) {
+      final minutes = (seconds / 60).ceil();
+      return minutes == 1
+          ? 'Muitas tentativas. Aguarde 1 minuto antes de tentar novamente.'
+          : 'Muitas tentativas. Aguarde $minutes minutos antes de tentar novamente.';
+    }
+    return 'Muitas tentativas. Aguarde um momento e tente novamente.';
+  }
+
   String? _extractApiMessage(ApiResponseModel response) {
+    final rateLimit = rateLimitMessage(response.response);
+    if (rateLimit != null) return rateLimit;
     final body = response.response?.body;
     if (body == null || body.isEmpty) return response.response?.reasonPhrase;
 
@@ -86,6 +103,8 @@ class AuthRepository {
     ApiResponseModel<ResponseLogin?> response = await auth.loginWithPhone(
       phone,
     );
+    final rateLimit = rateLimitMessage(response.response);
+    if (rateLimit != null) throw Exception(rateLimit);
     if (response.badRequest || response.result == null) return null;
     final login = response.result!;
     if (login.token != null) {
@@ -181,6 +200,8 @@ class AuthRepository {
       email,
     );
 
+    final rateLimit = rateLimitMessage(apiResponse.response);
+    if (rateLimit != null) throw Exception(rateLimit);
     if (apiResponse.badRequest) {
       String errorMessage = "Falha ao enviar e-mail.";
 
@@ -273,6 +294,8 @@ class AuthRepository {
       );
     }
 
+    final rateLimit = rateLimitMessage(apiResponse.response);
+    if (rateLimit != null) throw Exception(rateLimit);
     if (!apiResponse.ok || apiResponse.result != true) {
       var errorMessage = 'Código inválido ou expirado.';
       final responseBody = apiResponse.response?.body;
