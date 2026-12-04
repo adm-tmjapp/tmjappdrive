@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../application/dashboard_providers.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,7 +16,7 @@ import 'dashboard_ride_summary_screen.dart';
 import 'package:tmjappdrive/features/dashboard/presentation/widgets/notification_widgets.dart';
 import 'package:tmjappdrive/features/chat/presentation/driver_chat_screen.dart';
 
-class DashboardActiveRideScreen extends StatelessWidget {
+class DashboardActiveRideScreen extends ConsumerWidget {
   DashboardActiveRideScreen({super.key, required this.ride});
 
   final RideCardItem ride;
@@ -29,7 +31,7 @@ class DashboardActiveRideScreen extends StatelessWidget {
   static const Color _muted = Color(0xFF94A3B8);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final origin =
         ride.pickupAddress.isNotEmpty
             ? ride.pickupAddress
@@ -89,7 +91,13 @@ class DashboardActiveRideScreen extends StatelessWidget {
                   onPressed:
                       () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (context) => const NotificationsScreen(),
+                          builder:
+                              (context) => NotificationsScreen(
+                                refresh:
+                                    ref
+                                        .read(dashboardRealtimeServiceProvider)
+                                        .refreshDocumentDecisions,
+                              ),
                         ),
                       ),
                   icon: const Icon(

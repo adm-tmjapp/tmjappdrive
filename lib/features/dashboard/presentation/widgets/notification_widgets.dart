@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/document_decision.dart';
+
 // ==========================================
 // 1. CONSTANTES E TEMA
 // ==========================================
@@ -56,59 +58,57 @@ class NotificationCenter extends ChangeNotifier {
 
   static final NotificationCenter instance = NotificationCenter._();
 
-  final List<NotificationModel> _notifications = [
-    NotificationModel(
-      id: 'bonus-reached',
-      title: 'Bônus Atingido!',
-      description:
-          'Você completou 12 corridas hoje e ganhou um bônus de R\$ 50,00. Confira sua carteira.',
-      time: 'Agora',
-      icon: Icons.attach_money_rounded,
-      iconColor: AppColors.primaryAccent,
-      isUnread: true,
-      isToday: true,
-    ),
-    NotificationModel(
-      id: 'traffic-alert',
-      title: 'Aviso de Trânsito',
-      description:
-          'Avenida Paulista com bloqueio parcial devido a obras na via. Rotas foram atualizadas.',
-      time: '14:30',
-      icon: Icons.info_outline_rounded,
-      isToday: true,
-    ),
-    NotificationModel(
-      id: 'ride-cancelled',
-      title: 'Corrida Cancelada',
-      description:
-          'O passageiro cancelou a solicitação para o Jardim Europa. A taxa de cancelamento foi aplicada.',
-      time: 'Ontem',
-      icon: Icons.cancel_outlined,
-      iconColor: Colors.redAccent,
-    ),
-    NotificationModel(
-      id: 'new-update',
-      title: 'Nova Atualização',
-      description:
-          'Uma nova versão do aplicativo está disponível com melhorias no mapa e GPS.',
-      time: 'Ontem',
-      icon: Icons.system_update_alt_rounded,
-    ),
-  ];
+  final List<NotificationModel> _notifications = [];
+  final Set<String> _read = {};
 
   List<NotificationModel> get notifications =>
       List.unmodifiable(_notifications);
-
   int get unreadCount => _notifications.where((item) => item.isUnread).length;
 
-  void addDocumentStatus({required String id, required String title, required String description}) {
-    _notifications.insert(0, NotificationModel(id: id, title: title, description: description, time: 'Agora', icon: Icons.description_outlined, iconColor: AppColors.primaryAccent, isUnread: true, isToday: true));
+  void replaceDocumentDecisions(List<DocumentDecision> decisions) {
+    final seen = <String>{};
+    final sorted =
+        decisions.where((item) => seen.add(item.id)).toList()
+          ..sort((a, b) => b.reviewedAt.compareTo(a.reviewedAt));
+    final now = DateTime.now();
+    _notifications
+      ..clear()
+      ..addAll(
+        sorted.map((decision) {
+          final date = decision.reviewedAt.toLocal();
+          final today =
+              date.year == now.year &&
+              date.month == now.month &&
+              date.day == now.day;
+          final day = date.day.toString().padLeft(2, '0');
+          final month = date.month.toString().padLeft(2, '0');
+          final hour = date.hour.toString().padLeft(2, '0');
+          final minute = date.minute.toString().padLeft(2, '0');
+          return NotificationModel(
+            id: decision.id,
+            title: decision.title,
+            description: decision.body,
+            time: today ? '$hour:$minute' : '$day/$month/${date.year}',
+            icon: Icons.description_outlined,
+            iconColor: AppColors.primaryAccent,
+            isUnread: !_read.contains(decision.id),
+            isToday: today,
+          );
+        }),
+      );
+    notifyListeners();
+  }
+
+  void clear() {
+    _notifications.clear();
+    _read.clear();
     notifyListeners();
   }
 
   void markAsRead(String id) {
     final index = _notifications.indexWhere((item) => item.id == id);
     if (index == -1 || !_notifications[index].isUnread) return;
+    _read.add(_notifications[index].id);
     _notifications[index] = _notifications[index].copyWith(isUnread: false);
     notifyListeners();
   }
@@ -116,6 +116,7 @@ class NotificationCenter extends ChangeNotifier {
   void markAllAsRead() {
     if (unreadCount == 0) return;
     for (var index = 0; index < _notifications.length; index++) {
+      _read.add(_notifications[index].id);
       _notifications[index] = _notifications[index].copyWith(isUnread: false);
     }
     notifyListeners();
@@ -126,14 +127,17 @@ class NotificationCenter extends ChangeNotifier {
 // 3. TELA PRINCIPAL
 // ==========================================
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({Key? key}) : super(key: key);
+  const NotificationsScreen({super.key, required this.refresh});
+
+  final Future<void> Function() refresh;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  int _selectedFilterIndex = 0;
+  bool _loading = true;
+  bool _loadFailed = false;
 
   NotificationCenter get _center => NotificationCenter.instance;
 
@@ -141,12 +145,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     _center.addListener(_onNotificationsChanged);
+    _refresh();
   }
 
   @override
   void dispose() {
     _center.removeListener(_onNotificationsChanged);
     super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _loadFailed = false;
+      });
+    }
+    try {
+      await widget.refresh();
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   void _onNotificationsChanged() {
@@ -193,33 +214,55 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildFilters(),
+          if (_loading) const LinearProgressIndicator(),
+          if (_loadFailed)
+            TextButton(
+              onPressed: _refresh,
+              child: const Text('Não foi possível atualizar. Tentar novamente'),
+            ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              children: [
-                _buildSectionTitle('Hoje'),
-                ..._center.notifications
-                    .where((notification) => notification.isToday)
-                    .map(
-                      (notif) => NotificationCard(
-                        notification: notif,
-                        onTap: () => _center.markAsRead(notif.id),
+            child: RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                children: [
+                  if (_center.notifications.isEmpty &&
+                      !_loading &&
+                      !_loadFailed)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Você ainda não tem notificações.',
+                        style: TextStyle(color: AppColors.textSecondary),
                       ),
-                    )
-                    .toList(),
-                const SizedBox(height: 16),
-                _buildSectionTitle('Anteriores'),
-                ..._center.notifications
-                    .where((notification) => !notification.isToday)
-                    .map(
-                      (notif) => NotificationCard(
-                        notification: notif,
-                        onTap: () => _center.markAsRead(notif.id),
+                    ),
+                  if (_center.notifications.any((item) => item.isToday))
+                    _buildSectionTitle('Hoje'),
+                  ..._center.notifications
+                      .where((notification) => notification.isToday)
+                      .map(
+                        (notif) => NotificationCard(
+                          notification: notif,
+                          onTap: () => _center.markAsRead(notif.id),
+                        ),
                       ),
-                    )
-                    .toList(),
-              ],
+                  const SizedBox(height: 16),
+                  if (_center.notifications.any((item) => !item.isToday))
+                    _buildSectionTitle('Anteriores'),
+                  ..._center.notifications
+                      .where((notification) => !notification.isToday)
+                      .map(
+                        (notif) => NotificationCard(
+                          notification: notif,
+                          onTap: () => _center.markAsRead(notif.id),
+                        ),
+                      ),
+                ],
+              ),
             ),
           ),
         ],
@@ -240,50 +283,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
     );
   }
-
-  // ==========================================
-  // COMPONENTE: BARRA DE FILTROS
-  // ==========================================
-  Widget _buildFilters() {
-    final filters = ['TODAS', 'ALERTAS', 'PROMO'];
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: Row(
-        children: List.generate(filters.length, (index) {
-          final isSelected = _selectedFilterIndex == index;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => setState(() => _selectedFilterIndex = index),
-              child: Container(
-                margin: EdgeInsets.only(
-                  right: index != filters.length - 1 ? 8 : 0,
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: isSelected ? AppColors.primaryAccent : AppColors.card,
-                  borderRadius: BorderRadius.circular(8),
-                  border: isSelected
-                      ? null
-                      : Border.all(color: AppColors.border),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  filters[index],
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : AppColors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
 }
 
 // ==========================================
@@ -293,8 +292,7 @@ class NotificationCard extends StatelessWidget {
   final NotificationModel notification;
   final VoidCallback? onTap;
 
-  const NotificationCard({Key? key, required this.notification, this.onTap})
-    : super(key: key);
+  const NotificationCard({super.key, required this.notification, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -316,26 +314,27 @@ class NotificationCard extends StatelessWidget {
               // Indicador de "Não lido" (Bolinha rosa)
               SizedBox(
                 width: 12,
-                child: notification.isUnread
-                    ? Container(
-                        margin: const EdgeInsets.only(top: 18),
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryAccent,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primaryAccent.withValues(
-                                alpha: 0.6,
+                child:
+                    notification.isUnread
+                        ? Container(
+                          margin: const EdgeInsets.only(top: 18),
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryAccent,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.primaryAccent.withValues(
+                                  alpha: 0.6,
+                                ),
+                                blurRadius: 6,
+                                spreadRadius: 1,
                               ),
-                              blurRadius: 6,
-                              spreadRadius: 1,
-                            ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox(),
+                            ],
+                          ),
+                        )
+                        : const SizedBox(),
               ),
               // Ícone circular
               Container(
