@@ -12,6 +12,21 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
+  test(
+    'busca passa endereço com acento no parâmetro q, nunca no caminho',
+    () async {
+      final baseApi = BaseApi();
+      baseApi.client = MockClient((r) async {
+        expect(r.url.path, '/api/v2/locations/search');
+        expect(r.url.queryParameters['q'], 'Praça do Derby, Recife');
+        return http.Response('{"data":[]}', 200);
+      });
+      await ProfileApi(
+        baseApi: baseApi,
+      ).searchAddresses(' Praça do Derby, Recife ');
+    },
+  );
+
   test('reverte coordenadas em endereço completo antes de salvar', () async {
     late http.Request request;
     final baseApi = BaseApi();

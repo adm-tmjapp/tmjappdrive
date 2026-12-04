@@ -202,6 +202,8 @@ class _ProfilePersonalDataScreenState
                   inputFormatters: _cpfIsMasked ? const [] : [_cpfMask],
                   style: const TextStyle(color: Colors.white),
                   decoration: _inputDecoration('000.000.000-00').copyWith(
+                    helperText:
+                        _cpfIsMasked ? 'CPF protegido por segurança.' : null,
                     suffixIcon: Icon(
                       _cpfIsMasked
                           ? Icons.lock_outline_rounded

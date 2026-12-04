@@ -38,6 +38,10 @@ class _ProfileEditAddressScreenState
   final Completer<GoogleMapController> _mapController = Completer();
   bool _loadingLocation = false;
   bool _loadingSearch = false;
+  bool _resolvingAddress = false;
+  bool _searchFailed = false;
+  int _locationSelection = 0;
+  int _searchSequence = 0;
   bool _loadingHistory = true;
 
   @override
@@ -63,7 +67,12 @@ class _ProfileEditAddressScreenState
   }
 
   Future<void> _useCurrentLocation() async {
-    setState(() => _loadingLocation = true);
+    if (_loadingLocation) return;
+    final selection = ++_locationSelection;
+    setState(() {
+      _loadingLocation = true;
+      _resolvingAddress = false;
+    });
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -82,12 +91,10 @@ class _ProfileEditAddressScreenState
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
       );
-      await _reverseAndSelect(
-        LatLng(position.latitude, position.longitude),
-        fallbackLabel: 'Localizacao atual',
-      );
+      if (!mounted || selection != _locationSelection) return;
+      await _reverseAndSelect(LatLng(position.latitude, position.longitude));
     } catch (_) {
-      _showInfo('Nao foi possivel obter sua localizacao.');
+      if (mounted) _showInfo('Não foi possível obter sua localização.');
     } finally {
       if (mounted) setState(() => _loadingLocation = false);
     }
@@ -99,10 +106,9 @@ class _ProfileEditAddressScreenState
     try {
       final lastKnown = await Geolocator.getLastKnownPosition();
       if (lastKnown != null && mounted && _selectedLatLng == null) {
-        setState(
-          () =>
-              _selectedLatLng = LatLng(lastKnown.latitude, lastKnown.longitude),
-        );
+        final location = LatLng(lastKnown.latitude, lastKnown.longitude);
+        setState(() => _selectedLatLng = location);
+        unawaited(_animateMap(location));
         return;
       }
 
@@ -116,57 +122,56 @@ class _ProfileEditAddressScreenState
         desiredAccuracy: LocationAccuracy.medium,
       );
       if (!mounted || _selectedLatLng != null) return;
-      setState(
-        () => _selectedLatLng = LatLng(position.latitude, position.longitude),
-      );
+      final location = LatLng(position.latitude, position.longitude);
+      setState(() => _selectedLatLng = location);
+      unawaited(_animateMap(location));
     } catch (_) {
       // Keep the regional fallback camera when location is unavailable.
     }
   }
 
-  void _applySelectedLocation(LatLng latLng, {String? label}) {
+  Future<void> _reverseAndSelect(LatLng point) async {
+    final selection = ++_locationSelection;
+    final unresolved = DriverProfileAddress(
+      formattedAddress: '',
+      latitude: point.latitude,
+      longitude: point.longitude,
+    );
     setState(() {
-      _selectedLatLng = latLng;
-      _selectedAddress = DriverProfileAddress(
-        formattedAddress:
-            label ??
-            'Selecionado no mapa (${latLng.latitude.toStringAsFixed(5)}, ${latLng.longitude.toStringAsFixed(5)})',
-        latitude: latLng.latitude,
-        longitude: latLng.longitude,
-        street: null,
-        number: null,
-        district: null,
-        city: null,
-        state: null,
-        zipCode: null,
-        complement: null,
-        label: label,
-        id: _selectedAddress?.id,
-      );
+      _selectedLatLng = point;
+      _selectedAddress = unresolved;
+      _resolvingAddress = true;
     });
-    _animateMap(latLng);
-  }
+    unawaited(_animateMap(point));
 
-  Future<void> _reverseAndSelect(LatLng latLng, {String? fallbackLabel}) async {
-    setState(() {
-      _selectedLatLng = latLng;
-    });
-    _animateMap(latLng);
-
+    DriverProfileAddress address = unresolved;
     try {
-      final address = await ref
+      final result = await ref
           .read(profileControllerProvider.notifier)
-          .reverseAddress(
-            latitude: latLng.latitude,
-            longitude: latLng.longitude,
-          );
-      if (!mounted) return;
-      setState(() => _selectedAddress = address);
+          .reverseAddress(latitude: point.latitude, longitude: point.longitude);
+      address = DriverProfileAddress(
+        formattedAddress: result.formattedAddress,
+        street: result.street,
+        number: result.number,
+        district: result.district,
+        city: result.city,
+        state: result.state,
+        zipCode: result.zipCode,
+        latitude: point.latitude,
+        longitude: point.longitude,
+      );
     } catch (_) {
-      if (!mounted) return;
-      _applySelectedLocation(latLng, label: fallbackLabel);
-      _showInfo('Nao foi possivel identificar o endereco neste ponto.');
+      if (mounted && selection == _locationSelection) {
+        _showInfo(
+          'Não conseguimos preencher o endereço. Confira o ponto ou preencha os dados manualmente.',
+        );
+      }
     }
+    if (!mounted || selection != _locationSelection) return;
+    setState(() {
+      _selectedAddress = address;
+      _resolvingAddress = false;
+    });
   }
 
   Future<void> _animateMap(LatLng target) async {
@@ -182,11 +187,14 @@ class _ProfileEditAddressScreenState
   }
 
   void _selectAddress(DriverProfileAddress item) {
+    ++_locationSelection;
     setState(() {
+      _resolvingAddress = false;
       _selectedAddress = item;
-      if (item.latitude != null && item.longitude != null) {
-        _selectedLatLng = LatLng(item.latitude!, item.longitude!);
-      }
+      _selectedLatLng =
+          item.latitude != null && item.longitude != null
+              ? LatLng(item.latitude!, item.longitude!)
+              : null;
     });
     if (item.latitude != null && item.longitude != null) {
       _animateMap(LatLng(item.latitude!, item.longitude!));
@@ -244,7 +252,7 @@ class _ProfileEditAddressScreenState
                     subtitle:
                         currentAddress?.formattedAddress.isNotEmpty == true
                             ? currentAddress!.formattedAddress
-                            : 'Ative o GPS para precisão',
+                            : 'Toque para localizar o aparelho',
                     isLoading: _loadingLocation,
                     onTap: _useCurrentLocation,
                   ),
@@ -261,13 +269,7 @@ class _ProfileEditAddressScreenState
                         _mapController.complete(c);
                       }
                     },
-                    onTap:
-                        (point) => unawaited(
-                          _reverseAndSelect(
-                            point,
-                            fallbackLabel: 'Selecionado no mapa',
-                          ),
-                        ),
+                    onTap: (point) => unawaited(_reverseAndSelect(point)),
                   ),
                   if (_searchController.text.trim().isNotEmpty) ...[
                     const SizedBox(height: 28),
@@ -282,6 +284,11 @@ class _ProfileEditAddressScreenState
                     const SizedBox(height: 20),
                     if (_loadingSearch)
                       const Center(child: CircularProgressIndicator())
+                    else if (_searchFailed)
+                      const Text(
+                        'Não foi possível buscar endereços agora. Tente novamente ou selecione um ponto no mapa.',
+                        style: TextStyle(color: _muted),
+                      )
                     else if (_results.isEmpty)
                       const Text(
                         'Nenhum endereço encontrado.',
@@ -337,7 +344,10 @@ class _ProfileEditAddressScreenState
                 width: double.infinity,
                 height: 62,
                 child: ElevatedButton.icon(
-                  onPressed: state.isUpdating ? null : _confirmAddress,
+                  onPressed:
+                      state.isUpdating || _resolvingAddress
+                          ? null
+                          : _confirmAddress,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _primary,
                     foregroundColor: Colors.white,
@@ -361,9 +371,11 @@ class _ProfileEditAddressScreenState
                             ),
                           )
                           : const Icon(Icons.place_outlined),
-                  label: const Text(
-                    'Confirmar no Mapa',
-                    style: TextStyle(fontSize: 16),
+                  label: Text(
+                    _resolvingAddress
+                        ? 'Buscando endereço…'
+                        : 'Confirmar no mapa',
+                    style: const TextStyle(fontSize: 16),
                   ),
                 ),
               ),
@@ -384,7 +396,7 @@ class _ProfileEditAddressScreenState
       setState(() {
         _history = history;
         _loadingHistory = false;
-        _selectedAddress ??= history.isNotEmpty ? history.first : null;
+        // A lista de histórico não seleciona um endereço sem ação do usuário.
       });
     } catch (_) {
       if (!mounted) return;
@@ -394,51 +406,66 @@ class _ProfileEditAddressScreenState
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
+    final sequence = ++_searchSequence;
+    final query = value.trim();
+    setState(() {
+      _results = const [];
+      _searchFailed = false;
+      _loadingSearch = query.length >= 3;
+    });
+    if (query.length < 3) return;
     _debounce = Timer(const Duration(milliseconds: 400), () async {
-      final query = value.trim();
-      if (!mounted) return;
-      if (query.length < 3) {
-        setState(() {
-          _results = const [];
-          _loadingSearch = false;
-        });
-        return;
-      }
-      setState(() => _loadingSearch = true);
       try {
         final results = await ref
             .read(profileControllerProvider.notifier)
             .searchAddresses(query);
-        if (!mounted) return;
+        if (!mounted || sequence != _searchSequence) return;
         setState(() {
           _results = results;
           _loadingSearch = false;
         });
       } catch (_) {
-        if (!mounted) return;
+        if (!mounted || sequence != _searchSequence) return;
         setState(() {
           _results = const [];
           _loadingSearch = false;
+          _searchFailed = true;
         });
       }
     });
   }
 
   Future<void> _confirmAddress() async {
-    if (_selectedAddress == null) {
-      _showInfo('Selecione um endereco antes de confirmar.');
+    if (_resolvingAddress) return;
+    final selected = _selectedAddress;
+    if (selected == null ||
+        selected.latitude == null ||
+        selected.longitude == null) {
+      _showInfo(
+        'Selecione um ponto no mapa ou um endereço da busca antes de confirmar.',
+      );
       return;
     }
+    final selection = _locationSelection;
+    final address =
+        selected.hasRequiredProfileFields
+            ? selected
+            : await showDialog<DriverProfileAddress>(
+              context: context,
+              builder: (_) => _CompleteAddressDialog(address: selected),
+            );
+    if (!mounted || address == null || selection != _locationSelection) return;
     final success = await ref
         .read(profileControllerProvider.notifier)
-        .updateAddress(_selectedAddress!);
+        .updateAddress(address);
     if (!mounted) return;
     if (success) {
-      Navigator.of(context).pop(_selectedAddress!.formattedAddress);
+      Navigator.of(context).pop(address.formattedAddress);
       return;
     }
     _showInfo(
-      ref.read(profileControllerProvider).error ?? 'Falha ao salvar endereco.',
+      ref.read(profileControllerProvider).error ??
+          'Falha ao salvar o endereço.',
     );
   }
 
@@ -449,9 +476,123 @@ class _ProfileEditAddressScreenState
   }
 
   void _showInfo(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _CompleteAddressDialog extends StatefulWidget {
+  const _CompleteAddressDialog({required this.address});
+  final DriverProfileAddress address;
+
+  @override
+  State<_CompleteAddressDialog> createState() => _CompleteAddressDialogState();
+}
+
+class _CompleteAddressDialogState extends State<_CompleteAddressDialog> {
+  final _key = GlobalKey<FormState>();
+  late final controllers =
+      [
+        widget.address.street,
+        widget.address.number,
+        widget.address.district,
+        widget.address.city,
+        widget.address.state,
+        widget.address.zipCode,
+        widget.address.complement,
+      ].map((text) => TextEditingController(text: text ?? '')).toList();
+
+  @override
+  void dispose() {
+    for (final c in controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _apply() {
+    if (_key.currentState?.validate() != true) return;
+    final values = controllers.map((c) => c.text.trim()).toList();
+    Navigator.pop(
+      context,
+      DriverProfileAddress(
+        formattedAddress:
+            '${values[0]}, ${values[1]} - ${values[2]}, ${values[3]} - ${values[4].toUpperCase()}',
+        street: values[0],
+        number: values[1],
+        district: values[2],
+        city: values[3],
+        state: values[4].toUpperCase(),
+        zipCode: values[5],
+        complement: values[6],
+        latitude: widget.address.latitude,
+        longitude: widget.address.longitude,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = [
+      'Rua',
+      'Número ou S/N',
+      'Bairro',
+      'Cidade',
+      'UF',
+      'CEP',
+      'Complemento (opcional)',
+    ];
+    return AlertDialog(
+      title: const Text('Complete o endereço'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _key,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Confira os dados do ponto selecionado antes de salvar.',
+              ),
+              for (var i = 0; i < labels.length; i++)
+                TextFormField(
+                  controller: controllers[i],
+                  maxLength:
+                      i == 4
+                          ? 2
+                          : i == 5
+                          ? 9
+                          : 120,
+                  decoration: InputDecoration(
+                    labelText: labels[i],
+                    counterText: '',
+                  ),
+                  validator: (raw) {
+                    final value = raw?.trim() ?? '';
+                    if (i == 6) return null;
+                    if (value.isEmpty) return 'Preencha este campo.';
+                    if (i == 4 && !RegExp(r'^[A-Za-z]{2}$').hasMatch(value)) {
+                      return 'Informe uma UF válida.';
+                    }
+                    if (i == 5 && !RegExp(r'^\d{5}-?\d{3}$').hasMatch(value)) {
+                      return 'Informe um CEP válido.';
+                    }
+                    return null;
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(onPressed: _apply, child: const Text('Salvar endereço')),
+      ],
+    );
   }
 }
 
@@ -688,48 +829,47 @@ class _MapCard extends StatelessWidget {
                   onMapReady: onMapReady,
                 ),
               ),
-              Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-              const Center(
-                child: Icon(
-                  Icons.location_on_rounded,
-                  color: Color(0xFF0E9EAF),
-                  size: 62,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(painter: _MapPainter()),
                 ),
               ),
               Positioned(
                 left: 16,
                 right: 16,
                 bottom: 16,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.map_outlined, color: Color(0xFFD62D86)),
-                        SizedBox(width: 8),
+                child: IgnorePointer(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.map_outlined, color: Color(0xFFD62D86)),
+                          SizedBox(width: 8),
+                          Text(
+                            'Selecionar no mapa',
+                            style: TextStyle(
+                              color: Colors.black,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (address != null && address!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
                         Text(
-                          'Selecionar no mapa',
-                          style: TextStyle(
-                            color: Colors.black,
+                          address!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
                             fontSize: 12,
-                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
-                    ),
-                    if (address != null && address!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        address!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],
