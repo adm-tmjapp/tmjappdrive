@@ -84,6 +84,7 @@ class DriverForegroundService : Service() {
             .setContentText("Você continua disponível para receber corridas.")
             .setContentIntent(pendingIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
