@@ -14,9 +14,21 @@ class DriverForegroundService {
     'br.com.tmjapp.tmjapp.drive/driver_foreground_service',
   );
   static bool? _isActive;
+  static Future<void> _pending = Future<void>.value();
 
-  static Future<void> setActive(bool active) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  static Future<void> setActive(bool active) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return Future<void>.value();
+    }
+    final operation = _pending.then((_) => _applyActive(active));
+    _pending = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return operation;
+  }
+
+  static Future<void> _applyActive(bool active) async {
     // O dashboard pode sincronizar o mesmo estado mais de uma vez. Não
     // reiniciamos o serviço nem republicamos a notificação nesse caso.
     if (_isActive == active) return;
