@@ -3,11 +3,33 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../../api/base_api.dart';
+import '../domain/document_decision.dart';
 
 class DashboardRealtimeApi {
   DashboardRealtimeApi({BaseApi? baseApi}) : _baseApi = baseApi ?? BaseApi();
 
   final BaseApi _baseApi;
+
+  Future<List<DocumentDecision>> getDocumentDecisions() async {
+    final response = await _baseApi.get(
+      Uri(path: 'v2/driver/notifications/document-decisions'),
+    );
+    if (response.statusCode != 200) {
+      throw const DashboardRealtimeApiException(
+        'Não foi possível consultar notificações.',
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const DashboardRealtimeApiException(
+        'Resposta de notificações inválida.',
+      );
+    }
+    return (decoded['data'] as List)
+        .map(DocumentDecision.fromJson)
+        .whereType<DocumentDecision>()
+        .toList();
+  }
 
   Future<void> updateDriverLocation({
     required double lat,

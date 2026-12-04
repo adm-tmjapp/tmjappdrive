@@ -259,6 +259,10 @@ class _DashboardFeatureScreenState extends ConsumerState<DashboardFeatureScreen>
                   _HeaderRow(
                     driverName: state.driverName,
                     profileImagePath: state.driverProfileImage,
+                    refreshNotifications:
+                        ref
+                            .read(dashboardRealtimeServiceProvider)
+                            .refreshDocumentDecisions,
                   ),
                   const SizedBox(height: 24),
                   _StatusCard(
@@ -425,7 +429,13 @@ class _OfflinePanel extends StatelessWidget {
 }
 
 class _HeaderRow extends StatelessWidget {
-  const _HeaderRow({required this.driverName, required this.profileImagePath});
+  const _HeaderRow({
+    required this.driverName,
+    required this.profileImagePath,
+    required this.refreshNotifications,
+  });
+
+  final Future<void> Function() refreshNotifications;
 
   final String driverName;
   final String? profileImagePath;
@@ -524,7 +534,10 @@ class _HeaderRow extends StatelessWidget {
                     onPressed:
                         () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (context) => const NotificationsScreen(),
+                            builder:
+                                (context) => NotificationsScreen(
+                                  refresh: refreshNotifications,
+                                ),
                           ),
                         ),
                     icon: const Icon(
