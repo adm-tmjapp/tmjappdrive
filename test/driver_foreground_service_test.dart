@@ -18,6 +18,7 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       if (calls.length == 1) await release.future;
+      return null;
     });
     addTearDown(() {
       messenger.setMockMethodCallHandler(channel, null);
