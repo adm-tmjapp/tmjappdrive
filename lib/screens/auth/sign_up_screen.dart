@@ -8,6 +8,7 @@ import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
 import '../../features/profile/presentation/screens/terms_of_use_screen.dart';
 import '../../features/profile/presentation/screens/privacy_policy_screen.dart';
 import '../../repository/auth_repository.dart';
+import '../../api/auth_api.dart';
 import 'bloc/login_bloc.dart';
 import 'bloc/login_event.dart';
 import 'bloc/login_state.dart';
@@ -40,11 +41,25 @@ class _SignUpScreenState extends State<SignUpScreen> {
     type: MaskAutoCompletionType.lazy,
   );
 
+  final _inviteController = TextEditingController();
+  String? _mode;
   bool _acceptedTerms = false;
   bool _showPassword = false;
 
   @override
+  void initState() {
+    super.initState();
+    _refreshMode();
+  }
+
+  Future<void> _refreshMode() async {
+    final mode = await Authapi().registrationMode();
+    if (mounted) setState(() => _mode = mode);
+  }
+
+  @override
   void dispose() {
+    _inviteController.dispose();
     _fullNameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
@@ -56,7 +71,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   void _onSubmit(BuildContext context) {
     FocusScope.of(context).unfocus();
 
-    if (!_formKey.currentState!.validate()) {
+    if (_mode == 'paused' || !_formKey.currentState!.validate()) {
       return;
     }
 
@@ -87,6 +102,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         lastName: lastName,
         email: _emailController.text.trim(),
         password: _passwordController.text,
+        inviteCode: _inviteController.text,
       ),
     );
   }
@@ -114,6 +130,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
               ),
             );
           } else if (state is SignupFailure) {
+            _refreshMode();
             Navigator.of(context, rootNavigator: true).maybePop();
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -221,6 +238,32 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           return null;
                         },
                       ),
+                      if (_mode == 'paused') ...[
+                        const Text(
+                          'Novos cadastros estão pausados no momento.',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        TextButton(
+                          onPressed: _refreshMode,
+                          child: const Text('Consultar novamente'),
+                        ),
+                      ] else if (_mode != 'open')
+                        _buildInput(
+                          label:
+                              _mode == 'invite_only'
+                                  ? 'Código de convite'
+                                  : 'Código de convite (se recebeu)',
+                          controller: _inviteController,
+                          hint: 'Cole seu código',
+                          prefixIcon: Icons.confirmation_number_outlined,
+                          validator: (value) {
+                            if (_mode == 'invite_only' &&
+                                (value == null || value.trim().isEmpty)) {
+                              return 'Informe seu código de convite';
+                            }
+                            return null;
+                          },
+                        ),
                       _buildInput(
                         label: 'Senha',
                         controller: _passwordController,
@@ -341,7 +384,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         height: 56,
                         child: ElevatedButton(
                           onPressed:
-                              state is SignupLoading
+                              state is SignupLoading || _mode == 'paused'
                                   ? null
                                   : () => _onSubmit(context),
                           style: ElevatedButton.styleFrom(
