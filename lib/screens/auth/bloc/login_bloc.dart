@@ -48,6 +48,7 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
         event.lastName,
         event.email,
         event.password,
+        inviteCode: event.inviteCode,
       );
 
       // 3. Verifica a resposta e emite Sucesso ou Falha

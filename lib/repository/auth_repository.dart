@@ -139,8 +139,9 @@ class AuthRepository {
     String name,
     String lastName,
     String email,
-    String password,
-  ) async {
+    String password, {
+    String? inviteCode,
+  }) async {
     await _ensurePrefs();
     ApiResponseModel<ResponseLogin?> apiResponse = await auth.signUp(
       phone,
@@ -149,6 +150,7 @@ class AuthRepository {
       lastName,
       email,
       password,
+      inviteCode: inviteCode,
     );
 
     if (apiResponse.hasException) {
