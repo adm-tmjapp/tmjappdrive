@@ -34,9 +34,8 @@ class WalletRepositoryImpl implements WalletRepository {
   Future<WalletTransaction> createPixTransfer({
     required String cpf,
     required double amount,
+    required String idempotencyKey,
   }) async {
-    final idempotencyKey =
-        'pix_${DateTime.now().microsecondsSinceEpoch}_${cpf.substring(cpf.length - 4)}';
     final createPayload = await _api.createPixTransfer(
       cpf: cpf,
       amount: amount,
@@ -44,11 +43,21 @@ class WalletRepositoryImpl implements WalletRepository {
     );
 
     final transferId = _asString(createPayload['transferId']);
-    if (transferId.isEmpty) {
-      throw const WalletApiException('Transferencia criada sem identificador.');
+    if (createPayload['success'] != true || transferId.trim().isEmpty) {
+      throw const WalletApiException('Solicitação sem protocolo confirmado.');
     }
 
-    return getTransfer(transferId);
+    return WalletTransaction(
+      id: transferId,
+      referenceId: transferId,
+      type: 'PIX_TRANSFER_HOLD',
+      amount: amount,
+      createdAt: _asDateTime(createPayload['createdAt']),
+      status:
+          createPayload['status'] == 'REQUESTED'
+              ? TransferStatus.requested
+              : TransferStatus.processing,
+    );
   }
 
   @override

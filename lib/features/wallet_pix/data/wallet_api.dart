@@ -7,8 +7,15 @@ import '../domain/wallet_models.dart';
 
 class WalletApiException implements Exception {
   final String message;
+  final String? code;
+  final int? statusCode;
 
-  const WalletApiException(this.message);
+  const WalletApiException(this.message, {this.code, this.statusCode});
+
+  bool get rejectsTransfer =>
+      (statusCode == 400 &&
+          const {'INVALID_CPF', 'INVALID_AMOUNT'}.contains(code)) ||
+      (statusCode == 422 && code == 'INSUFFICIENT_BALANCE');
 
   @override
   String toString() => message;
@@ -55,11 +62,13 @@ class WalletApi {
     final headers = await _baseApi.getHeaders();
     headers['Idempotency-Key'] = idempotencyKey;
 
-    final response = await _baseApi.client.post(
-      Uri.parse('${_baseApi.baseUrl}v2/driver/wallet/transfers/pix'),
-      headers: headers,
-      body: jsonEncode(<String, dynamic>{'cpf': cpf, 'amount': amount}),
-    );
+    final response = await _baseApi.client
+        .post(
+          Uri.parse('${_baseApi.baseUrl}v2/driver/wallet/transfers/pix'),
+          headers: headers,
+          body: jsonEncode(<String, dynamic>{'cpf': cpf, 'amount': amount}),
+        )
+        .timeout(const Duration(seconds: 20));
 
     return _parsePayload(
       response,
@@ -102,10 +111,12 @@ class WalletApi {
     }
 
     final message = body['message'];
-    if (message is String && message.trim().isNotEmpty) {
-      throw WalletApiException(message);
-    }
-    throw WalletApiException(fallbackError);
+    final code = body['code'];
+    throw WalletApiException(
+      message is String && message.trim().isNotEmpty ? message : fallbackError,
+      code: code is String ? code : null,
+      statusCode: response.statusCode,
+    );
   }
 
   Map<String, dynamic> _decodeBody(String body) {

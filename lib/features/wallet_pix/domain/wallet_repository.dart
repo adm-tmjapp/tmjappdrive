@@ -24,6 +24,7 @@ abstract class WalletRepository {
   Future<WalletTransaction> createPixTransfer({
     required String cpf,
     required double amount,
+    required String idempotencyKey,
   });
 
   Future<WalletTransaction> getTransfer(String transferId);

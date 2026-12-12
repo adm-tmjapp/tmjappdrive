@@ -24,6 +24,9 @@ class _PixTransferCpfScreenState extends ConsumerState<PixTransferCpfScreen> {
   @override
   void initState() {
     super.initState();
+    final drafts = ref.read(walletControllerProvider);
+    _cpfCtrl.text = drafts.cpfDraft;
+    _amountCtrl.text = drafts.amountDraft;
     _loadSavedWalletHints();
   }
 
@@ -171,6 +174,7 @@ class _PixTransferCpfScreenState extends ConsumerState<PixTransferCpfScreen> {
                         Expanded(
                           child: TextField(
                             controller: _amountCtrl,
+                            readOnly: state.isSubmitting,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -260,6 +264,7 @@ class _PixTransferCpfScreenState extends ConsumerState<PixTransferCpfScreen> {
                                   ),
                                   TextField(
                                     controller: _cpfCtrl,
+                                    readOnly: state.isSubmitting,
                                     keyboardType: TextInputType.number,
                                     maxLength: 11,
                                     inputFormatters: <TextInputFormatter>[
