@@ -8,6 +8,7 @@ import '../../../ride_history/application/ride_history_providers.dart';
 import '../../domain/profile_models.dart';
 import 'terms_of_use_screen.dart';
 import 'privacy_policy_screen.dart';
+import 'friend_ride_preference.dart';
 
 class ProfileSecurityScreen extends ConsumerWidget {
   const ProfileSecurityScreen({
@@ -141,6 +142,9 @@ class ProfileSecurityScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
           children: [
             const SizedBox(height: 6),
+            const _SectionTitle('CORRIDA AMIGO'),
+            const FriendRidePreference(),
+            const SizedBox(height: 24),
             const _SectionTitle('DOCUMENTOS E REGRAS'),
             const SizedBox(height: 14),
             _ActionCard(
