@@ -260,6 +260,14 @@ class _ChecklistView extends ConsumerWidget {
                 OnboardingInlineFeedback(message: state.error!, isError: true),
                 const SizedBox(height: 16),
               ],
+              if (snapshot?.hasRejectedReviewDocuments == true)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton(
+                    onPressed: () => _openReview(context),
+                    child: const Text('Revisar documentos devolvidos'),
+                  ),
+                ),
               ...items.map(
                 (item) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -275,6 +283,28 @@ class _ChecklistView extends ConsumerWidget {
                             ),
                           ),
                         );
+                        return;
+                      }
+                      final hasReturnedItemForStep =
+                          snapshot?.reviewDocuments.any(
+                            (document) =>
+                                document.status ==
+                                    DriverReviewDocumentStatus.rejected &&
+                                switch (item.type) {
+                                  DriverOnboardingStepType.cnh => const {
+                                    DriverReviewDocumentKind.cnhFront,
+                                    DriverReviewDocumentKind.cnhBack,
+                                    DriverReviewDocumentKind.selfie,
+                                  }.contains(document.kind),
+                                  DriverOnboardingStepType.criminalRecord =>
+                                    document.kind ==
+                                        DriverReviewDocumentKind.criminalRecord,
+                                  _ => false,
+                                },
+                          ) ==
+                          true;
+                      if (hasReturnedItemForStep) {
+                        _openReview(context);
                         return;
                       }
                       _openStep(context, item.type, session);
@@ -300,6 +330,7 @@ class _ChecklistView extends ConsumerWidget {
                               builder:
                                   (_) => OnboardingPendingReviewScreen(
                                     session: session,
+                                    returnToChecklist: true,
                                   ),
                             ),
                           );
@@ -325,6 +356,18 @@ class _ChecklistView extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openReview(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder:
+            (_) => OnboardingPendingReviewScreen(
+              session: session,
+              returnToChecklist: true,
+            ),
       ),
     );
   }

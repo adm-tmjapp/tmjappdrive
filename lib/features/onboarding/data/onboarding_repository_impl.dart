@@ -60,6 +60,17 @@ class DriverOnboardingRepositoryImpl implements DriverOnboardingRepository {
   }
 
   @override
+  Future<void> resubmitRejectedDocument({
+    required DriverReviewDocumentKind kind,
+    required String documentId,
+    required File file,
+  }) => _api.resubmitRejectedDocument(
+    kind: kind,
+    documentId: documentId,
+    file: file,
+  );
+
+  @override
   Future<String> registerVehicle(
     String userId,
     DriverOnboardingVehicleInput input,

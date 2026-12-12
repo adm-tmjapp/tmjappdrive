@@ -56,6 +56,46 @@ class DriverOnboardingChecklistItem {
   bool get isPending => status == DriverOnboardingStepStatus.pending;
 }
 
+enum DriverReviewDocumentKind {
+  cnhFront('Frente da CNH'),
+  cnhBack('Verso da CNH'),
+  selfie('Selfie com a CNH'),
+  criminalRecord('Antecedentes criminais'),
+  residenceProof('Comprovante de residência');
+
+  const DriverReviewDocumentKind(this.label);
+  final String label;
+}
+
+enum DriverReviewDocumentStatus { approved, reviewing, rejected, unknown }
+
+class DriverReviewDocument {
+  const DriverReviewDocument(this.kind, this.document);
+
+  final DriverReviewDocumentKind kind;
+  final DriverProfileDocumentItem document;
+
+  DriverReviewDocumentStatus get status => switch (document.status
+      .trim()
+      .toUpperCase()) {
+    'APPROVED' ||
+    'APROVADO' ||
+    'COMPLETED' => DriverReviewDocumentStatus.approved,
+    'REJECTED' || 'REJEITADO' => DriverReviewDocumentStatus.rejected,
+    'UNDER_REVIEW' ||
+    'EM_ANALISE' ||
+    'SUBMITTED' ||
+    'ENVIADO' => DriverReviewDocumentStatus.reviewing,
+    // The profile API also labels absent documents "pending". Only classify
+    // them as submitted if the server supplied evidence of an existing file.
+    'PENDING'
+        when document.uploadedAt != null ||
+            document.url?.trim().isNotEmpty == true =>
+      DriverReviewDocumentStatus.reviewing,
+    _ => DriverReviewDocumentStatus.unknown,
+  };
+}
+
 class DriverOnboardingSnapshot {
   const DriverOnboardingSnapshot({
     required this.onboardingStatus,
@@ -96,7 +136,19 @@ class DriverOnboardingSnapshot {
         type: DriverOnboardingStepType.criminalRecord,
         title: 'Verificação de Segurança',
         description: 'Envie seus antecedentes criminais.',
-        status: _documentStatus(documents?.criminalRecord.status),
+        status:
+            documents == null
+                ? _stepStatus(steps?.criminalRecord)
+                : switch (DriverReviewDocument(
+                  DriverReviewDocumentKind.criminalRecord,
+                  documents!.criminalRecord,
+                ).status) {
+                  DriverReviewDocumentStatus.approved =>
+                    DriverOnboardingStepStatus.completed,
+                  DriverReviewDocumentStatus.reviewing =>
+                    DriverOnboardingStepStatus.reviewing,
+                  _ => DriverOnboardingStepStatus.pending,
+                },
       ),
       DriverOnboardingChecklistItem(
         type: DriverOnboardingStepType.vehicle,
@@ -122,8 +174,45 @@ class DriverOnboardingSnapshot {
     return items.isNotEmpty && items.every((item) => !item.isPending);
   }
 
+  List<DriverReviewDocument> get reviewDocuments {
+    final docs = documents;
+    if (docs == null) return const [];
+    return [
+      DriverReviewDocument(DriverReviewDocumentKind.cnhFront, docs.cnhFront),
+      DriverReviewDocument(DriverReviewDocumentKind.cnhBack, docs.cnhBack),
+      DriverReviewDocument(DriverReviewDocumentKind.selfie, docs.selfie),
+      DriverReviewDocument(
+        DriverReviewDocumentKind.criminalRecord,
+        docs.criminalRecord,
+      ),
+      DriverReviewDocument(
+        DriverReviewDocumentKind.residenceProof,
+        docs.residenceProof,
+      ),
+    ];
+  }
+
+  bool get hasRejectedReviewDocuments => reviewDocuments.any(
+    (item) => item.status == DriverReviewDocumentStatus.rejected,
+  );
+
   bool get shouldShowPendingReview =>
-      !canDrive && !isCompleted && isUnderReview && hasSubmittedAllSteps;
+      !canDrive &&
+      !isCompleted &&
+      ((isUnderReview && hasSubmittedAllSteps) ||
+          (hasRejectedReviewDocuments && _hasSubmittedRequiredReviewItems));
+
+  bool get _hasSubmittedRequiredReviewItems =>
+      checklistItems
+          .where(
+            (item) =>
+                item.type != DriverOnboardingStepType.cnh &&
+                item.type != DriverOnboardingStepType.criminalRecord,
+          )
+          .every((item) => !item.isPending) &&
+      reviewDocuments
+          .where((item) => item.kind != DriverReviewDocumentKind.residenceProof)
+          .every((item) => item.status != DriverReviewDocumentStatus.unknown);
 
   double get progress {
     final items = checklistItems;
@@ -137,24 +226,6 @@ class DriverOnboardingSnapshot {
       return DriverOnboardingStepStatus.completed;
     }
     if (status?.underReview == true) {
-      return DriverOnboardingStepStatus.reviewing;
-    }
-    return DriverOnboardingStepStatus.pending;
-  }
-
-  static DriverOnboardingStepStatus _documentStatus(String? rawStatus) {
-    final normalized = (rawStatus ?? '').trim().toUpperCase();
-    if (normalized.isEmpty) return DriverOnboardingStepStatus.pending;
-    if ({'APPROVED', 'APROVADO', 'COMPLETED'}.contains(normalized)) {
-      return DriverOnboardingStepStatus.completed;
-    }
-    if ({
-      'UNDER_REVIEW',
-      'EM_ANALISE',
-      'PENDING',
-      'SUBMITTED',
-      'ENVIADO',
-    }.contains(normalized)) {
       return DriverOnboardingStepStatus.reviewing;
     }
     return DriverOnboardingStepStatus.pending;

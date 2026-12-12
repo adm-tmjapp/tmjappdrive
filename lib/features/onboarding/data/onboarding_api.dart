@@ -78,6 +78,16 @@ class DriverOnboardingApi {
     );
   }
 
+  Future<void> resubmitRejectedDocument({
+    required DriverReviewDocumentKind kind,
+    required String documentId,
+    required File file,
+  }) => _profileApi.resubmitRejectedDocument(
+    documentId: documentId,
+    item: kind.name,
+    filePath: file.path,
+  );
+
   Future<String> registerVehicle(
     String userId,
     DriverOnboardingVehicleInput input,

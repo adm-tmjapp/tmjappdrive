@@ -16,6 +16,11 @@ abstract class DriverOnboardingRepository {
     required File selfie,
   });
   Future<void> uploadCriminalRecord(String userId, File file);
+  Future<void> resubmitRejectedDocument({
+    required DriverReviewDocumentKind kind,
+    required String documentId,
+    required File file,
+  });
   Future<String> registerVehicle(
     String userId,
     DriverOnboardingVehicleInput input,

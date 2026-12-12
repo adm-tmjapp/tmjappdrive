@@ -102,6 +102,7 @@ class DriverProfileDocumentItem {
     this.uploadedAt,
     this.reviewedAt,
     this.reason,
+    this.resubmissionId,
   });
 
   final String status;
@@ -110,6 +111,7 @@ class DriverProfileDocumentItem {
   final DateTime? uploadedAt;
   final DateTime? reviewedAt;
   final String? reason;
+  final String? resubmissionId;
 }
 
 @immutable

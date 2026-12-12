@@ -5,9 +5,10 @@ class OnboardingStatusData {
 
   factory OnboardingStatusData.fromJson(Map<String, dynamic> json) {
     return OnboardingStatusData(
-      onboardingStatus: json["onboardingStatus"] != null
-          ? OnboardingStatus.fromJson(json["onboardingStatus"])
-          : null,
+      onboardingStatus:
+          json["onboardingStatus"] != null
+              ? OnboardingStatus.fromJson(json["onboardingStatus"])
+              : null,
     );
   }
 
@@ -70,9 +71,10 @@ class OnboardingStatus {
       isCompleted: completed,
       isUnderReview: underReview,
       canDrive: canDrive,
-      steps: stepsValue is Map
-          ? Steps.fromJson(Map<String, dynamic>.from(stepsValue))
-          : null,
+      steps:
+          stepsValue is Map
+              ? Steps.fromJson(Map<String, dynamic>.from(stepsValue))
+              : null,
     );
   }
 
@@ -91,6 +93,7 @@ class Steps {
   StepStatus? email;
   StepStatus? phone;
   StepStatus? documents;
+  StepStatus? criminalRecord;
   StepStatus? vehicle;
   StepStatus? vehiclePhotos;
 
@@ -99,6 +102,7 @@ class Steps {
     this.email,
     this.phone,
     this.documents,
+    this.criminalRecord,
     this.vehicle,
     this.vehiclePhotos,
   });
@@ -111,6 +115,7 @@ class Steps {
       email: _step(json["email"] ?? json["emailVerification"]),
       phone: _step(json["phone"] ?? json["phoneVerification"]),
       documents: _step(json["documents"] ?? json["cnh"] ?? json["license"]),
+      criminalRecord: _step(json["criminalRecord"] ?? json["criminal_record"]),
       vehicle: _step(json["vehicle"]),
       vehiclePhotos: _step(
         json["vehiclePhotos"] ?? json["vehicle_photos"] ?? json["photos"],
@@ -124,6 +129,7 @@ class Steps {
       "email": email?.toJson(),
       "phone": phone?.toJson(),
       "documents": documents?.toJson(),
+      "criminalRecord": criminalRecord?.toJson(),
       "vehicle": vehicle?.toJson(),
       "vehiclePhotos": vehiclePhotos?.toJson(),
     };
@@ -137,10 +143,8 @@ class StepStatus {
   StepStatus({this.completed, this.underReview});
 
   factory StepStatus.fromJson(Map<String, dynamic> json) {
-    final rawStatus = (json["status"] ?? json["state"] ?? "")
-        .toString()
-        .trim()
-        .toLowerCase();
+    final rawStatus =
+        (json["status"] ?? json["state"] ?? "").toString().trim().toLowerCase();
     return StepStatus(
       completed:
           _asBool(json["completed"] ?? json["isCompleted"]) ??

@@ -129,6 +129,7 @@ class ProfileApi {
         uploadedAt: _asDateTimeOrNull(item['uploadedAt'] ?? item['createdAt']),
         reviewedAt: _asDateTimeOrNull(item['reviewedAt'] ?? item['updatedAt']),
         reason: _nullableString(item['reason']),
+        resubmissionId: _nullableString(item['resubmissionId']),
       );
     }
 
@@ -162,6 +163,39 @@ class ProfileApi {
         ]),
       ),
     );
+  }
+
+  Future<void> resubmitRejectedDocument({
+    required String documentId,
+    required String item,
+    required String filePath,
+  }) async {
+    final request = MultipartRequest(
+      'POST',
+      Uri.parse('${_baseApi.baseUrl}v2/driver/profile/documents/resubmission'),
+    );
+    request.fields['item'] = item;
+    request.fields['documentId'] = documentId;
+    request.files.add(
+      await MultipartFile.fromPath(
+        'file',
+        filePath,
+        contentType: _contentTypeFor(filePath),
+      ),
+    );
+    final headers = await _baseApi.getHeaders();
+    headers.remove('Content-Type');
+    request.headers.addAll(headers);
+    final response = await Response.fromStream(await _baseApi.send(request));
+    final payload = _parsePayload(
+      response,
+      fallbackError: 'Falha ao reenviar o documento.',
+    );
+    if (payload['success'] != true) {
+      throw const ProfileApiException(
+        'O reenvio não foi confirmado pelo servidor.',
+      );
+    }
   }
 
   Future<DriverProfileSecurity> getSecurity() async {
