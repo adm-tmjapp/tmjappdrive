@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/wallet_controller.dart';
+import '../../domain/wallet_models.dart';
 import 'wallet_earnings_screen.dart';
 
 class TransferSuccessScreen extends ConsumerWidget {
@@ -55,7 +56,7 @@ class TransferSuccessScreen extends ConsumerWidget {
             Text(
               tx == null
                   ? 'Sua solicitação foi enviada para análise.'
-                  : 'O saque de ${_currency(tx.amount)} aguarda aprovação. Você poderá acompanhar o status na carteira.',
+                  : 'Você pode acompanhar o saque de ${_currency(tx.amount)} na carteira.',
               style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 16),
               textAlign: TextAlign.center,
             ),
@@ -80,14 +81,14 @@ class TransferSuccessScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _kv('Data e Hora', _formatNow()),
+                  _kv(
+                    'Data e Hora',
+                    tx == null ? '-' : _formatDateTime(tx.createdAt),
+                  ),
                   const Divider(color: Color(0xFF3A0F2B), height: 28),
                   _kv('ID da Transacao', tx?.id ?? '-'),
                   const Divider(color: Color(0xFF3A0F2B), height: 28),
-                  _kv(
-                    'Status',
-                    _statusLabel(tx),
-                  ),
+                  _kv('Status', _statusLabel(tx)),
                 ],
               ),
             ),
@@ -145,8 +146,8 @@ class TransferSuccessScreen extends ConsumerWidget {
     );
   }
 
-  static String _formatNow() {
-    final d = DateTime.now();
+  static String _formatDateTime(DateTime date) {
+    final d = date.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(d.day)}/${two(d.month)}/${d.year} - ${two(d.hour)}:${two(d.minute)}';
   }
@@ -156,19 +157,16 @@ class TransferSuccessScreen extends ConsumerWidget {
     return 'R\$ $text';
   }
 
-  static String _statusLabel(dynamic tx) {
-    final status = tx?.status?.toString().split('.').last;
-    switch (status) {
-      case 'requested': return 'Aguardando aprovação';
-      case 'approved': return 'Aprovada';
-      case 'processing': return 'Em processamento';
-      case 'completed': return 'Paga';
-      case 'rejected': return 'Rejeitada';
-      case 'failed': return 'Falhou';
-      case 'cancelled': return 'Cancelada';
-      default: return 'Aguardando atualização';
-    }
-  }
+  static String _statusLabel(WalletTransaction? tx) => switch (tx?.status) {
+    TransferStatus.requested => 'Aguardando aprovação',
+    TransferStatus.approved => 'Aprovada',
+    TransferStatus.processing => 'Em processamento',
+    TransferStatus.completed => 'Paga',
+    TransferStatus.rejected => 'Rejeitada',
+    TransferStatus.failed => 'Falhou',
+    TransferStatus.cancelled => 'Cancelada',
+    TransferStatus.awaitingUpdate || null => 'Aguardando atualização',
+  };
 }
 
 class _TopBar extends StatelessWidget {

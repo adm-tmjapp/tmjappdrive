@@ -171,11 +171,13 @@ class WalletEarningsScreen extends ConsumerWidget {
               )
             else
               ...state.history.map((tx) {
-                final isPix = tx.type == 'PIX_TRANSFER_DEBIT';
+                final isPix =
+                    tx.type == 'PIX_TRANSFER_DEBIT' ||
+                    tx.type == 'PIX_TRANSFER_HOLD';
                 final isCredit = tx.type == 'RIDE_CREDIT' || tx.type == 'BONUS';
                 final title =
                     isPix
-                        ? 'Transferência concluída'
+                        ? 'Saque PIX'
                         : (isCredit
                             ? (tx.type == 'BONUS'
                                 ? 'Bônus de indicação'

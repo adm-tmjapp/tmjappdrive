@@ -53,10 +53,7 @@ class WalletRepositoryImpl implements WalletRepository {
       type: 'PIX_TRANSFER_HOLD',
       amount: amount,
       createdAt: _asDateTime(createPayload['createdAt']),
-      status:
-          createPayload['status'] == 'REQUESTED'
-              ? TransferStatus.requested
-              : TransferStatus.processing,
+      status: _mapTransferStatus(createPayload['status']),
     );
   }
 
@@ -64,6 +61,9 @@ class WalletRepositoryImpl implements WalletRepository {
   Future<WalletTransaction> getTransfer(String transferId) async {
     final payload = await _api.getTransfer(transferId);
     final transfer = _mapFrom(payload['transfer']);
+    if (_asString(transfer['id']) != transferId) {
+      throw const WalletApiException('Detalhes sem protocolo confirmado.');
+    }
     return _mapTransferToTransaction(transfer);
   }
 
@@ -80,26 +80,12 @@ class WalletRepositoryImpl implements WalletRepository {
       amount: amount,
       cpf: null,
       createdAt: _asDateTime(map['createdAt']),
-      status:
-          type == 'PIX_TRANSFER_DEBIT'
-              ? TransferStatus.completed
-              : TransferStatus.processing,
+      // O extrato é contábil: o status da transferência vem dos detalhes.
+      status: TransferStatus.awaitingUpdate,
     );
   }
 
   WalletTransaction _mapTransferToTransaction(Map<String, dynamic> transfer) {
-    final statusRaw = _asString(transfer['status']).toUpperCase();
-    final status = switch (statusRaw) {
-      'REQUESTED' => TransferStatus.requested,
-      'APPROVED' => TransferStatus.approved,
-      'PROCESSING' => TransferStatus.processing,
-      'REJECTED' => TransferStatus.rejected,
-      'CANCELLED' => TransferStatus.cancelled,
-      'FAILED' => TransferStatus.failed,
-      'PENDING' => TransferStatus.processing,
-      _ => TransferStatus.completed,
-    };
-
     final referenceId = _asString(transfer['id']);
     return WalletTransaction(
       id: referenceId,
@@ -108,11 +94,24 @@ class WalletRepositoryImpl implements WalletRepository {
       amount: _asDouble(transfer['amount']),
       cpf: _nullableString(transfer['cpfMasked']),
       createdAt: _asDateTime(transfer['createdAt']),
-      status: status,
+      status: _mapTransferStatus(transfer['status']),
       providerTxId: _nullableString(transfer['providerTxId']),
       receiptUrl: _nullableString(transfer['receiptUrl']),
       failureReason: _nullableString(transfer['failureReason']),
     );
+  }
+
+  TransferStatus _mapTransferStatus(dynamic value) {
+    return switch (_asString(value).trim().toUpperCase()) {
+      'REQUESTED' => TransferStatus.requested,
+      'APPROVED' => TransferStatus.approved,
+      'PROCESSING' || 'PENDING' => TransferStatus.processing,
+      'COMPLETED' => TransferStatus.completed,
+      'REJECTED' => TransferStatus.rejected,
+      'CANCELLED' => TransferStatus.cancelled,
+      'FAILED' => TransferStatus.failed,
+      _ => TransferStatus.awaitingUpdate,
+    };
   }
 
   Map<String, dynamic> _mapFrom(dynamic value) {

@@ -40,7 +40,17 @@ class TransferDetailsScreen extends StatelessWidget {
                     color: _primary,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.check, color: Colors.white, size: 52),
+                  child: Icon(
+                    switch (transaction.status) {
+                      TransferStatus.completed => Icons.check,
+                      TransferStatus.failed ||
+                      TransferStatus.rejected ||
+                      TransferStatus.cancelled => Icons.error_outline,
+                      _ => Icons.schedule,
+                    },
+                    color: Colors.white,
+                    size: 52,
+                  ),
                 ),
               ),
             ),
@@ -55,7 +65,7 @@ class TransferDetailsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Transferência $status',
+              status,
               style: const TextStyle(
                 color: _primary,
                 fontSize: 24,
@@ -80,7 +90,11 @@ class TransferDetailsScreen extends StatelessWidget {
                 border: Border.all(color: _primary.withValues(alpha: 0.28)),
               ),
               child: TextButton.icon(
-                onPressed: transaction.receiptUrl == null ? null : () {},
+                onPressed:
+                    transaction.status == TransferStatus.completed &&
+                            transaction.receiptUrl != null
+                        ? () {}
+                        : null,
                 icon: const Icon(
                   Icons.picture_as_pdf_outlined,
                   color: _primary,
@@ -193,6 +207,8 @@ class TransferDetailsScreen extends StatelessWidget {
         return 'Concluída';
       case TransferStatus.failed:
         return 'Falhou';
+      case TransferStatus.awaitingUpdate:
+        return 'Aguardando atualização';
     }
   }
 }

@@ -2,7 +2,16 @@ import 'package:flutter/foundation.dart';
 
 enum WalletPeriod { today, week, month }
 
-enum TransferStatus { requested, approved, processing, completed, rejected, failed, cancelled }
+enum TransferStatus {
+  requested,
+  approved,
+  processing,
+  completed,
+  rejected,
+  failed,
+  cancelled,
+  awaitingUpdate,
+}
 
 @immutable
 class WalletTransaction {
