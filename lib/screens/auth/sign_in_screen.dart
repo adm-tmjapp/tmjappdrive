@@ -2,21 +2,19 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tmjappdrive/features/onboarding/presentation/screens/onboarding_flow_screen.dart';
 import 'package:tmjappdrive/screens/auth/sign_up_screen.dart';
 
 import '../../repository/auth_repository.dart';
-import '../../utils/strings.dart';
 import '../dashboard_screen.dart';
 import 'bloc/login_bloc.dart';
 import 'bloc/login_event.dart';
 import 'bloc/login_state.dart';
 import 'sign_es_screen.dart';
+import 'services/driver_biometric_credentials.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -30,7 +28,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _localAuth = LocalAuthentication();
-  final _secureStorage = const FlutterSecureStorage();
+  final _credentials = DriverBiometricCredentials();
 
   bool _showPassword = false;
   bool _biometricAvailable = false;
@@ -38,12 +36,8 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _biometricLoading = false;
   BiometricType? _biometricType;
   String? _storedEmail;
-  String? _storedPassword;
+  DriverLoginCredentials? _pendingManualLogin;
   String _appVersion = 'Versão carregando...';
-
-  static const _secureEmailKey = 'tmjappdrive.login.email';
-  static const _securePasswordKey = 'tmjappdrive.login.password';
-  static const _biometricEnabledKey = 'tmjappdrive.biometric.enabled';
 
   @override
   void initState() {
@@ -62,43 +56,19 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   Future<void> _loadSavedCredentials() async {
-    final prefs = await SharedPreferences.getInstance();
-    var email = await _secureStorage.read(key: _secureEmailKey);
-    var password = await _secureStorage.read(key: _securePasswordKey);
-
-    // Migrate the legacy plaintext values once, then remove them.
-    final legacyEmail = prefs.getString(Strings.prefEmail);
-    final legacyPassword = prefs.getString(Strings.prefPassword);
-    if ((email == null || email.isEmpty) && legacyEmail != null) {
-      email = legacyEmail;
+    try {
+      final saved = await _credentials.loadSavedLogin();
+      if (!mounted) return;
+      setState(() {
+        if (_emailController.text.isEmpty) {
+          _emailController.text = saved.identifier ?? '';
+        }
+        _storedEmail = saved.secureIdentifier;
+        _biometricEnabled = saved.biometricEnabled;
+      });
+    } catch (_) {
+      // The sign-in form and password entry remain available without storage.
     }
-    if ((password == null || password.isEmpty) && legacyPassword != null) {
-      password = legacyPassword;
-    }
-    if (email != null &&
-        email.isNotEmpty &&
-        password != null &&
-        password.isNotEmpty) {
-      try {
-        await _secureStorage.write(key: _secureEmailKey, value: email);
-        await _secureStorage.write(key: _securePasswordKey, value: password);
-        await prefs.remove(Strings.prefEmail);
-        await prefs.remove(Strings.prefPassword);
-      } catch (_) {
-        // A regular login remains available if secure storage is unavailable.
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _emailController.text = email ?? '';
-      _passwordController.text = password ?? '';
-      _storedEmail = email;
-      _storedPassword = password;
-      _biometricEnabled = prefs.getBool(_biometricEnabledKey) ?? false;
-    });
   }
 
   Future<void> _loadBiometricAvailability() async {
@@ -128,82 +98,86 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   void dispose() {
+    _pendingManualLogin = null;
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _submit(BuildContext context) async {
-    FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
+    if (_biometricLoading || _pendingManualLogin != null) return;
     final loginBloc = context.read<LoginBloc>();
+    if (loginBloc.state is LoginLoading) return;
+
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+
+    final credentials = DriverLoginCredentials(
+      _emailController.text.trim(),
+      _passwordController.text,
+    );
+    _pendingManualLogin = credentials;
     loginBloc.add(
       LoginRequested(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
+        email: credentials.identifier,
+        password: credentials.password,
       ),
     );
   }
 
   Future<void> _loginWithBiometrics(BuildContext context) async {
-    if (!_canUseBiometricLogin || _biometricLoading) return;
+    final loginBloc = context.read<LoginBloc>();
+    if (!_canUseBiometricLogin ||
+        _biometricLoading ||
+        _pendingManualLogin != null ||
+        loginBloc.state is LoginLoading) {
+      return;
+    }
 
+    final expectedIdentifier = _storedEmail!;
+    bool isCurrent() =>
+        mounted &&
+        _emailController.text.trim() == expectedIdentifier &&
+        _passwordController.text.isEmpty &&
+        loginBloc.state is! LoginLoading;
+    bool authenticated = false;
     setState(() => _biometricLoading = true);
     try {
-      final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Confirme sua identidade para entrar no TMJ Motorista',
-        options: const AuthenticationOptions(
-          biometricOnly: true,
-          useErrorDialogs: true,
-          stickyAuth: true,
-        ),
+      final credentials = await _credentials.authenticateAndRead(
+        expectedIdentifier: expectedIdentifier,
+        canContinue: isCurrent,
+        authenticate: () async {
+          authenticated = await _localAuth.authenticate(
+            localizedReason:
+                'Confirme sua identidade para entrar no TMJ Motorista',
+            options: const AuthenticationOptions(
+              biometricOnly: true,
+              useErrorDialogs: true,
+              stickyAuth: true,
+            ),
+          );
+          return authenticated;
+        },
       );
-      if (!authenticated || !mounted) return;
-
-      final email = await _secureStorage.read(key: _secureEmailKey);
-      final password = await _secureStorage.read(key: _securePasswordKey);
-      if (email == null ||
-          email.isEmpty ||
-          password == null ||
-          password.isEmpty) {
+      if (!authenticated || !isCurrent() || !context.mounted) return;
+      if (credentials == null) {
         _showMessage(
           'Entre com e-mail e senha uma vez para ativar a biometria.',
         );
         return;
       }
-      if (!context.mounted) return;
-      context.read<LoginBloc>().add(
-        LoginRequested(email: email, password: password),
+      loginBloc.add(
+        LoginRequested(
+          email: credentials.identifier,
+          password: credentials.password,
+        ),
       );
     } on PlatformException catch (error) {
-      if (mounted) {
-        _showMessage(_biometricErrorMessage(error.code));
-      }
+      if (mounted) _showMessage(_biometricErrorMessage(error.code));
+    } catch (_) {
+      if (mounted) _showMessage('Entre com sua senha para continuar.');
     } finally {
       if (mounted) setState(() => _biometricLoading = false);
-    }
-  }
-
-  Future<void> _saveCredentials() async {
-    try {
-      await _secureStorage.write(
-        key: _secureEmailKey,
-        value: _emailController.text.trim(),
-      );
-      await _secureStorage.write(
-        key: _securePasswordKey,
-        value: _passwordController.text,
-      );
-      _storedEmail = _emailController.text.trim();
-      _storedPassword = _passwordController.text;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(Strings.prefEmail);
-      await prefs.remove(Strings.prefPassword);
-    } catch (_) {
-      // Do not block a successful login if secure storage is unavailable.
     }
   }
 
@@ -211,9 +185,8 @@ class _SignInScreenState extends State<SignInScreen> {
       _biometricAvailable &&
       _biometricEnabled &&
       _storedEmail != null &&
-      _storedPassword != null &&
       _emailController.text.trim() == _storedEmail &&
-      _passwordController.text == _storedPassword;
+      _passwordController.text.isEmpty;
 
   IconData get _biometricIcon =>
       _biometricType == BiometricType.face
@@ -258,7 +231,15 @@ class _SignInScreenState extends State<SignInScreen> {
       child: BlocConsumer<LoginBloc, LoginState>(
         listener: (context, state) async {
           if (state is LoginSuccess) {
-            await _saveCredentials();
+            final submitted = _pendingManualLogin;
+            _pendingManualLogin = null;
+            if (submitted != null) {
+              try {
+                await _credentials.saveValidatedLogin(submitted);
+              } catch (_) {
+                // A successful session is usable without biometric storage.
+              }
+            }
             if (!context.mounted) return;
             final onboarding = state.responseLogin.onboardingStatus;
             Navigator.pushReplacement(
@@ -274,6 +255,7 @@ class _SignInScreenState extends State<SignInScreen> {
               ),
             );
           } else if (state is LoginFailure) {
+            _pendingManualLogin = null;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(state.error.replaceAll('Exception: ', '')),
@@ -428,7 +410,9 @@ class _SignInScreenState extends State<SignInScreen> {
                                 height: 56,
                                 child: ElevatedButton(
                                   onPressed:
-                                      isLoading ? null : () => _submit(context),
+                                      isLoading || _biometricLoading
+                                          ? null
+                                          : () => _submit(context),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: _accentColor,
                                     disabledBackgroundColor: _accentColor

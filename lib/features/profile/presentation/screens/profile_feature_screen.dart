@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tmjappdrive/features/dashboard/application/dashboard_providers.dart';
 import 'package:tmjappdrive/screens/auth/sign_in_screen.dart';
+import 'package:tmjappdrive/screens/auth/services/driver_biometric_credentials.dart';
 
 import '../../application/profile_providers.dart';
 import '../../domain/profile_models.dart';
@@ -33,12 +33,9 @@ class _ProfileFeatureScreenState extends ConsumerState<ProfileFeatureScreen> {
   static const Color _muted = Color(0xFF94A3B8);
   static const Color _primary = Color(0xFFD62D86);
   static const Color _danger = Color(0xFFFF4D4F);
-  static const _biometricEnabledKey = 'tmjappdrive.biometric.enabled';
-  static const _secureEmailKey = 'tmjappdrive.login.email';
-  static const _securePasswordKey = 'tmjappdrive.login.password';
 
   final _localAuth = LocalAuthentication();
-  final _secureStorage = const FlutterSecureStorage();
+  final _credentials = DriverBiometricCredentials();
   bool _biometricEnabled = false;
   bool _biometricAvailable = false;
   bool _biometricLoading = true;
@@ -64,7 +61,9 @@ class _ProfileFeatureScreenState extends ConsumerState<ProfileFeatureScreen> {
       setState(() {
         _biometricAvailable = enrolled;
         _biometricEnabled =
-            enrolled && (prefs.getBool(_biometricEnabledKey) ?? false);
+            enrolled &&
+            (prefs.getBool(DriverBiometricCredentials.biometricEnabledKey) ??
+                false);
         _biometricLoading = false;
       });
     } catch (_) {
@@ -76,36 +75,50 @@ class _ProfileFeatureScreenState extends ConsumerState<ProfileFeatureScreen> {
     if (_biometricLoading || enabled == _biometricEnabled) return;
     if (!enabled) {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_biometricEnabledKey, false);
+      await prefs.setBool(
+        DriverBiometricCredentials.biometricEnabledKey,
+        false,
+      );
       if (mounted) setState(() => _biometricEnabled = false);
       return;
     }
 
     setState(() => _biometricLoading = true);
     try {
-      final email = await _secureStorage.read(key: _secureEmailKey);
-      final password = await _secureStorage.read(key: _securePasswordKey);
-      if (email == null ||
-          email.isEmpty ||
-          password == null ||
-          password.isEmpty) {
+      final saved = await _credentials.loadSavedLogin();
+      final identifier = saved.secureIdentifier;
+      if (identifier == null) {
         throw const _BiometricSetupException(
           'Entre com e-mail e senha uma vez antes de ativar a biometria.',
         );
       }
-      final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Confirme sua identidade para ativar a biometria',
-        options: const AuthenticationOptions(
-          biometricOnly: true,
-          stickyAuth: true,
-          useErrorDialogs: true,
-        ),
+      bool authenticated = false;
+      final credentials = await _credentials.authenticateAndRead(
+        expectedIdentifier: identifier,
+        canContinue: () => mounted,
+        authenticate: () async {
+          authenticated = await _localAuth.authenticate(
+            localizedReason: 'Confirme sua identidade para ativar a biometria',
+            options: const AuthenticationOptions(
+              biometricOnly: true,
+              stickyAuth: true,
+              useErrorDialogs: true,
+            ),
+          );
+          return authenticated;
+        },
       );
+      if (!mounted) return;
       if (!authenticated) {
         throw const _BiometricSetupException('A biometria não foi confirmada.');
       }
+      if (credentials == null) {
+        throw const _BiometricSetupException(
+          'Entre com e-mail e senha uma vez antes de ativar a biometria.',
+        );
+      }
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_biometricEnabledKey, true);
+      await prefs.setBool(DriverBiometricCredentials.biometricEnabledKey, true);
       if (mounted) {
         setState(() => _biometricEnabled = true);
         _showBiometricMessage('Biometria ativada para o próximo acesso.');

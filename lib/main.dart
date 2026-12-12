@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:tmjappdrive/screens/splash_screen.dart';
+import 'package:tmjappdrive/screens/auth/services/driver_biometric_credentials.dart';
 import 'package:tmjappdrive/services/ride_alert_notification_service.dart';
 import 'package:tmjappdrive/utils/colors.dart';
 import 'package:tmjappdrive/observability/app_observability.dart';
@@ -45,6 +46,12 @@ Future<void> main() async {
   await runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      try {
+        await DriverBiometricCredentials().removeLegacyPassword();
+      } catch (_) {
+        // Retry when loading login preferences; storage errors must not
+        // prevent startup or manual sign-in.
+      }
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
         DeviceOrientation.portraitUp,
       ]);
