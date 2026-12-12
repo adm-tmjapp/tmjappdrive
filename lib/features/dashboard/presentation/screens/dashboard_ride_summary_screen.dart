@@ -244,11 +244,14 @@ class _DashboardRideSummaryScreenState
                               children: List.generate(5, (index) {
                                 final filled = index < _passengerRating;
                                 return IconButton(
-                                  onPressed: () {
-                                    setState(() {
-                                      _passengerRating = index + 1;
-                                    });
-                                  },
+                                  onPressed:
+                                      _isCompletingRide
+                                          ? null
+                                          : () {
+                                            setState(() {
+                                              _passengerRating = index + 1;
+                                            });
+                                          },
                                   icon: Icon(
                                     Icons.star_rounded,
                                     color:
@@ -260,58 +263,71 @@ class _DashboardRideSummaryScreenState
                                 );
                               }),
                             ),
-                            const SizedBox(height: 20),
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Comentário opcional',
-                                style: TextStyle(
-                                  color: AppTheme.textMuted,
+                            if (const bool.fromEnvironment(
+                              'TMJ_RATING_FEEDBACK',
+                            )) ...[
+                              const SizedBox(height: 20),
+                              const Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Comentário opcional',
+                                  style: TextStyle(
+                                    color: AppTheme.textMuted,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _commentController,
+                                maxLines: 3,
+                                maxLength: 500,
+                                enabled: !_isCompletingRide,
+                                style: const TextStyle(
+                                  color: AppTheme.textLight,
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w400,
                                 ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: _commentController,
-                              maxLines: 3,
-                              style: const TextStyle(
-                                color: AppTheme.textLight,
-                                fontSize: 14,
-                              ),
-                              decoration: InputDecoration(
-                                hintText:
-                                    'Conte como foi o comportamento do passageiro...',
-                                hintStyle: TextStyle(
-                                  color: AppTheme.textMuted.withValues(
-                                    alpha: 0.5,
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Conte como foi a corrida, sem informar dados pessoais.',
+                                  helperText:
+                                      'Só a equipe de suporte da TMJ pode ler este comentário.',
+                                  helperMaxLines: 2,
+                                  hintStyle: TextStyle(
+                                    color: AppTheme.textMuted.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                    fontSize: 16,
                                   ),
-                                  fontSize: 16,
-                                ),
-                                filled: true,
-                                fillColor: const Color(0xFF141416),
-                                contentPadding: const EdgeInsets.all(16),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.05),
+                                  filled: true,
+                                  fillColor: const Color(0xFF141416),
+                                  contentPadding: const EdgeInsets.all(16),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.05,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.05),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.05,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(
-                                    color: AppTheme.primary,
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: AppTheme.primary,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -382,6 +398,8 @@ class _DashboardRideSummaryScreenState
       _isCompletingRide = true;
     });
 
+    final rating = _passengerRating;
+    final comment = _commentController.text.trim();
     try {
       // A conclusão e a avaliação são operações distintas. Ao preservar este
       // estado, uma nova tentativa após falha de rede reenvia só a avaliação
@@ -392,18 +410,18 @@ class _DashboardRideSummaryScreenState
       }
       await _dashboardApi.ratePassenger(
         rideId: widget.ride.id,
-        rating: _passengerRating,
+        rating: rating,
+        comment:
+            const bool.fromEnvironment('TMJ_RATING_FEEDBACK') ? comment : null,
       );
-      final evaluation = PassengerEvaluation(
-        rating: _passengerRating,
-        comment: _commentController.text.trim(),
-      );
+      final evaluation = PassengerEvaluation(rating: rating);
       // A confirmação remota é a fonte de sucesso. O armazenamento local só
       // garante que o recibo continue visível ao reabrir o aplicativo.
       try {
         await _evaluationStore.save(widget.ride.id, evaluation);
       } catch (_) {}
       if (!mounted) return;
+      _commentController.clear();
       setState(() {
         _isCompletingRide = false;
         _submittedEvaluation = evaluation;

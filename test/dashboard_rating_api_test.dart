@@ -35,4 +35,29 @@ void main() {
       throwsA(isA<DashboardApiException>()),
     );
   });
+  test(
+    'confirma comentário somente quando a API reconhece a gravação',
+    () async {
+      var acknowledged = true;
+      final client = MockClient((req) async {
+        expect(jsonDecode(req.body), {
+          'rating': 4,
+          'comment': 'Feedback fictício',
+        });
+        return http.Response(
+          jsonEncode({'success': true, if (acknowledged) 'commentSaved': true}),
+          200,
+        );
+      });
+      Future<void> send() =>
+          DashboardApi(baseApi: BaseApi()..client = client).ratePassenger(
+            rideId: 'ride-123',
+            rating: 4,
+            comment: '  Feedback fictício  ',
+          );
+      await send();
+      acknowledged = false;
+      await expectLater(send(), throwsA(isA<Exception>()));
+    },
+  );
 }

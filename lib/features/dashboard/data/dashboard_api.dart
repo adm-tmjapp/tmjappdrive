@@ -131,6 +131,7 @@ class DashboardApi {
   Future<void> ratePassenger({
     required String rideId,
     required int rating,
+    String? comment,
   }) async {
     if (rideId.trim().isEmpty) {
       throw const DashboardApiException(
@@ -145,19 +146,28 @@ class DashboardApi {
 
     final uri = Uri.parse('${_baseApi.baseUrl}v2/driver/rides/$rideId/rating');
     final headers = await _baseApi.getHeaders();
-    final body = jsonEncode(<String, dynamic>{'rating': rating});
+    final text = comment?.trim() ?? '';
+    final body = jsonEncode(<String, dynamic>{
+      'rating': rating,
+      if (text.isNotEmpty) 'comment': text,
+    });
 
-    _logRequest(method: 'POST', uri: uri, headers: headers, body: body);
+    _logRequest(method: 'POST', uri: uri, headers: headers);
     final response = await _baseApi.client.post(
       uri,
       headers: headers,
       body: body,
     );
     _logResponse(method: 'POST', uri: uri, response: response);
-    _parsePayload(
+    final payload = _parsePayload(
       response,
       fallbackError: 'Não foi possível enviar sua avaliação. Tente novamente.',
     );
+    if (text.isNotEmpty && payload['commentSaved'] != true) {
+      throw const DashboardApiException(
+        'O comentário não foi confirmado. Tente novamente ou envie só as estrelas.',
+      );
+    }
   }
 
   Future<void> _postRideAction({

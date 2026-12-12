@@ -37,7 +37,19 @@ class PassengerEvaluationStore {
     final raw = prefs.getString('$_keyPrefix$rideId');
     if (raw == null || raw.trim().isEmpty) return null;
     try {
-      return PassengerEvaluation.fromJson(jsonDecode(raw));
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded.containsKey('comment')) {
+        final ratingOnly = PassengerEvaluation.fromJson({
+          'rating': decoded['rating'],
+        });
+        if (ratingOnly == null) {
+          await prefs.remove('$_keyPrefix$rideId');
+        } else {
+          await save(rideId, ratingOnly);
+        }
+        return ratingOnly;
+      }
+      return PassengerEvaluation.fromJson(decoded);
     } catch (_) {
       return null;
     }
@@ -48,7 +60,7 @@ class PassengerEvaluationStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       '$_keyPrefix$rideId',
-      jsonEncode(evaluation.toJson()),
+      jsonEncode({'rating': evaluation.rating}),
     );
   }
 }
