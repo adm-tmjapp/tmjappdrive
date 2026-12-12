@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../application/dashboard_providers.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,11 +12,12 @@ import '../../data/dashboard_api.dart';
 import '../../data/driver_safety_api.dart';
 import '../../data/directions_route_service.dart';
 import '../../domain/dashboard_models.dart';
+import '../widgets/passenger_ride_avatar.dart';
 import 'dashboard_ride_summary_screen.dart';
 import 'package:tmjappdrive/features/dashboard/presentation/widgets/notification_widgets.dart';
 import 'package:tmjappdrive/features/chat/presentation/driver_chat_screen.dart';
 
-class DashboardActiveRideScreen extends StatelessWidget {
+class DashboardActiveRideScreen extends ConsumerWidget {
   DashboardActiveRideScreen({super.key, required this.ride});
 
   final RideCardItem ride;
@@ -29,7 +32,7 @@ class DashboardActiveRideScreen extends StatelessWidget {
   static const Color _muted = Color(0xFF94A3B8);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final origin =
         ride.pickupAddress.isNotEmpty
             ? ride.pickupAddress
@@ -89,7 +92,13 @@ class DashboardActiveRideScreen extends StatelessWidget {
                   onPressed:
                       () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (context) => const NotificationsScreen(),
+                          builder:
+                              (context) => NotificationsScreen(
+                                refresh:
+                                    ref
+                                        .read(dashboardRealtimeServiceProvider)
+                                        .refreshDocumentDecisions,
+                              ),
                         ),
                       ),
                   icon: const Icon(
@@ -202,23 +211,11 @@ class DashboardActiveRideScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: _primary, width: 2),
-                          color: const Color(0xFF1B2030),
-                          image: _passengerPhotoDecoration(),
-                        ),
-                        child:
-                            ride.passengerPhotoUrl == null
-                                ? const Icon(
-                                  Icons.person_rounded,
-                                  color: Colors.white,
-                                  size: 34,
-                                )
-                                : null,
+                      PassengerRideAvatar(
+                        photoUrl: ride.passengerPhotoUrl,
+                        borderColor: _primary,
+                        size: 72,
+                        fallbackSize: 34,
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -405,12 +402,6 @@ class DashboardActiveRideScreen extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  DecorationImage? _passengerPhotoDecoration() {
-    final url = ride.passengerPhotoUrl;
-    if (url == null || url.trim().isEmpty) return null;
-    return DecorationImage(image: NetworkImage(url), fit: BoxFit.cover);
   }
 
   Future<void> _showSafetyCenter(BuildContext context) async {
@@ -665,12 +656,9 @@ class DashboardActiveRideScreen extends StatelessWidget {
                                       children: [
                                         Row(
                                           children: [
-                                            _PassengerAvatar(
-                                              image:
-                                                  _passengerPhotoDecoration(),
-                                              showFallback:
-                                                  ride.passengerPhotoUrl ==
-                                                  null,
+                                            PassengerRideAvatar(
+                                              photoUrl: ride.passengerPhotoUrl,
+                                              borderColor: _primary,
                                             ),
                                             const SizedBox(width: 14),
                                             Expanded(
@@ -695,10 +683,9 @@ class DashboardActiveRideScreen extends StatelessWidget {
                                     )
                                     : Row(
                                       children: [
-                                        _PassengerAvatar(
-                                          image: _passengerPhotoDecoration(),
-                                          showFallback:
-                                              ride.passengerPhotoUrl == null,
+                                        PassengerRideAvatar(
+                                          photoUrl: ride.passengerPhotoUrl,
+                                          borderColor: _primary,
                                         ),
                                         const SizedBox(width: 14),
                                         Expanded(
@@ -1364,26 +1351,11 @@ class _AcceptedRideNavigationScreenState
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 64,
-                              height: 64,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: DashboardActiveRideScreen._primary,
-                                  width: 2,
-                                ),
-                                color: const Color(0xFF1B2030),
-                                image: _passengerPhotoDecoration(),
-                              ),
-                              child:
-                                  ride.passengerPhotoUrl == null
-                                      ? const Icon(
-                                        Icons.person_rounded,
-                                        color: Colors.white,
-                                        size: 30,
-                                      )
-                                      : null,
+                            PassengerRideAvatar(
+                              photoUrl: ride.passengerPhotoUrl,
+                              borderColor: DashboardActiveRideScreen._primary,
+                              size: 64,
+                              fallbackSize: 30,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -1515,12 +1487,6 @@ class _AcceptedRideNavigationScreenState
         ],
       ),
     );
-  }
-
-  DecorationImage? _passengerPhotoDecoration() {
-    final url = ride.passengerPhotoUrl;
-    if (url == null || url.trim().isEmpty) return null;
-    return DecorationImage(image: NetworkImage(url), fit: BoxFit.cover);
   }
 }
 
@@ -2122,27 +2088,13 @@ class _OngoingRideNavigationScreenState
                               Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  Container(
-                                    width: 64,
-                                    height: 64,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color:
-                                            DashboardActiveRideScreen._primary,
-                                        width: 2,
-                                      ),
-                                      color: const Color(0xFF1B2030),
-                                      image: _passengerDecoration(ride),
-                                    ),
-                                    child:
-                                        ride.passengerPhotoUrl == null
-                                            ? const Icon(
-                                              Icons.person_rounded,
-                                              color: Colors.white,
-                                              size: 32,
-                                            )
-                                            : null,
+                                  PassengerRideAvatar(
+                                    photoUrl: ride.passengerPhotoUrl,
+                                    borderColor:
+                                        DashboardActiveRideScreen._primary,
+                                    size: 64,
+                                    fallbackSize: 32,
+                                    radius: 16,
                                   ),
                                   Positioned(
                                     right: -2,
@@ -2287,12 +2239,6 @@ class _OngoingRideNavigationScreenState
       ),
     );
   }
-
-  DecorationImage? _passengerDecoration(RideCardItem ride) {
-    final url = ride.passengerPhotoUrl;
-    if (url == null || url.trim().isEmpty) return null;
-    return DecorationImage(image: NetworkImage(url), fit: BoxFit.cover);
-  }
 }
 
 class _NavFloatingButton extends StatelessWidget {
@@ -2330,31 +2276,6 @@ class _NavFloatingButton extends StatelessWidget {
         ),
         child: Icon(icon, size: buttonSize * 0.53),
       ),
-    );
-  }
-}
-
-class _PassengerAvatar extends StatelessWidget {
-  const _PassengerAvatar({required this.image, required this.showFallback});
-
-  final DecorationImage? image;
-  final bool showFallback;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 64,
-      height: 64,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: DashboardActiveRideScreen._primary, width: 2),
-        color: const Color(0xFF1B2030),
-        image: image,
-      ),
-      child:
-          showFallback
-              ? const Icon(Icons.person_rounded, color: Colors.white, size: 32)
-              : null,
     );
   }
 }

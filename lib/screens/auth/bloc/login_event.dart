@@ -10,6 +10,7 @@ class LoginRequested extends LoginEvent {
 }
 
 class SignupRequested extends LoginEvent {
+  final String? inviteCode;
   final String phone;
   final String cpf;
   final String name;
@@ -18,6 +19,7 @@ class SignupRequested extends LoginEvent {
   final String password;
 
   SignupRequested({
+    this.inviteCode,
     required this.phone,
     required this.cpf,
     required this.name,

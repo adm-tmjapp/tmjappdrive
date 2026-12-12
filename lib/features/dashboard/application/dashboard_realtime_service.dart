@@ -4,6 +4,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../utils/strings.dart';
+import '../domain/document_decision.dart';
 
 import '../data/dashboard_realtime_api.dart';
 import '../data/passenger_photo_url.dart';
@@ -34,11 +38,82 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   DateTime? _lastRideAlertAt;
   final Set<String> _alertedRideIds = <String>{};
   NewRideRequestCallback? _onNewRideRequest;
+  Future<List<DocumentDecision>>? _decisionsInFlight;
+  String? _notificationsUser;
+  final Set<String> _shownDocumentAlerts = <String>{};
+
+  Future<void> refreshDocumentDecisions() async {
+    await _loadDocumentDecisions();
+  }
+
+  void _refreshDocumentDecisionsSilently() {
+    unawaited(refreshDocumentDecisions().catchError((Object _) {}));
+  }
+
+  Future<List<DocumentDecision>> _loadDocumentDecisions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = prefs.getString(Strings.prefDriverId);
+    final token = prefs.getString(Strings.prefToken);
+    if (userId == null || token == null) return const [];
+    if (_notificationsUser != userId) {
+      _notificationsUser = userId;
+      _shownDocumentAlerts.clear();
+      _decisionsInFlight = null;
+      NotificationCenter.instance.clear();
+    }
+    final existing = _decisionsInFlight;
+    if (existing != null) return existing;
+    final request = _api.getDocumentDecisions().then((decisions) {
+      if (prefs.getString(Strings.prefToken) != token ||
+          prefs.getString(Strings.prefDriverId) != userId) {
+        return const <DocumentDecision>[];
+      }
+      NotificationCenter.instance.replaceDocumentDecisions(decisions);
+      return decisions;
+    });
+    _decisionsInFlight = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_decisionsInFlight, request)) _decisionsInFlight = null;
+    }
+  }
+
+  Future<void> _refreshFromDocumentPush(
+    Map<String, dynamic> data, {
+    required bool foreground,
+  }) async {
+    try {
+      final decisions = await _loadDocumentDecisions();
+      if (!foreground || !_isAppInForeground) return;
+      for (final decision in decisions) {
+        final same =
+            data['id'] == decision.id ||
+            (data['id'] == null &&
+                data['documentId'] == decision.documentId &&
+                data['status'] == decision.status &&
+                DateTime.now().difference(decision.reviewedAt).abs() <
+                    const Duration(minutes: 10));
+        if (!same) continue;
+        if (!_shownDocumentAlerts.add(decision.id)) return;
+        // Generic lock-screen copy never includes a document or rejection reason.
+        await RideAlertNotificationService.showDocumentStatus(
+          title: 'Atualização no TMJ Motorista',
+          body: 'Consulte a análise do seu documento no app.',
+          id: decision.id,
+        );
+        return;
+      }
+    } catch (_) {
+      // The inbox can be retried even when the provider/network is unavailable.
+    }
+  }
 
   Future<void> initialize({
     required NewRideRequestCallback onNewRideRequest,
   }) async {
     _onNewRideRequest = onNewRideRequest;
+    _refreshDocumentDecisionsSilently();
     if (_initialized) return;
     _initialized = true;
     WidgetsBinding.instance.addObserver(this);
@@ -57,7 +132,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
         _registerRefreshedToken,
       );
       _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
-        _handleRemoteMessage,
+        (message) => _handleRemoteMessage(message, foreground: true),
       );
       _messageOpenedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
         _handleRemoteMessage,
@@ -81,6 +156,18 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   Future<void> updateOperationalState({required bool isOnline}) async {
     _isOnline = isOnline;
+
+    // O dashboard pode restaurar o status ONLINE logo após o login. Nesse
+    // momento a permissão de localização pode ter sido revogada ou ainda não
+    // concedida. Não tente iniciar um foreground service de localização sem
+    // essa permissão: no Android 14+ isso pode encerrar o processo com uma
+    // SecurityException.
+    if (isOnline && !await _hasLocationPermission()) {
+      _isForegroundLocationServiceActive = false;
+      await _stopLocationTracking();
+      return;
+    }
+
     try {
       await DriverForegroundService.setActive(isOnline);
       _isForegroundLocationServiceActive = isOnline;
@@ -99,6 +186,27 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     }
 
     await _startLocationTracking();
+  }
+
+  Future<bool> _hasLocationPermission() async {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return true;
+    }
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return false;
+      final permission = await Geolocator.checkPermission();
+      return permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
+    } catch (error, stackTrace) {
+      await AppObservability.recordError(
+        error,
+        stackTrace,
+        reason: 'location_permission_check_failed',
+      );
+      return false;
+    }
   }
 
   /// Valida os pré-requisitos antes de confirmar que o motorista ficará online.
@@ -144,6 +252,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         _isAppInForeground = true;
+        _refreshDocumentDecisionsSilently();
         if (_isOnline) unawaited(_startLocationTracking());
         return;
       case AppLifecycleState.inactive:
@@ -288,16 +397,10 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     }
   }
 
-  void _handleRemoteMessage(RemoteMessage message) {
+  void _handleRemoteMessage(RemoteMessage message, {bool foreground = false}) {
     final data = message.data;
     if (data['type'] == 'DRIVER_DOCUMENT_STATUS') {
-      final approved = data['status'] == 'APPROVED';
-      final documentType = data['documentType']?.toString() ?? 'documento';
-      final reason = data['reason']?.toString() ?? '';
-      final title = approved ? 'Documento aprovado' : 'Documento rejeitado';
-      final body = approved ? 'Seu documento $documentType foi aprovado.' : 'Seu documento $documentType foi rejeitado.${reason.isEmpty ? '' : ' Motivo: $reason'}';
-      NotificationCenter.instance.addDocumentStatus(id: data['documentId']?.toString() ?? DateTime.now().toIso8601String(), title: title, description: body);
-      unawaited(RideAlertNotificationService.showDocumentStatus(title: title, body: body, id: data['documentId']?.toString() ?? 'document-status'));
+      unawaited(_refreshFromDocumentPush(data, foreground: foreground));
       return;
     }
     if (data['type'] != 'NEW_RIDE_REQUEST') return;

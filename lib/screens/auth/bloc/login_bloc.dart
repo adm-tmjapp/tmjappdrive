@@ -16,6 +16,7 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
     LoginRequested event,
     Emitter<LoginState> emit,
   ) async {
+    if (state is LoginLoading) return;
     emit(LoginLoading());
     try {
       final response = await authRepository.login(event.email, event.password);
@@ -25,7 +26,7 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
       }
       emit(LoginSuccess(response));
     } catch (e) {
-      emit(LoginFailure(e.toString()));
+      emit(LoginFailure(e.toString().replaceFirst('Exception: ', '')));
     }
   }
 
@@ -47,6 +48,7 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
         event.lastName,
         event.email,
         event.password,
+        inviteCode: event.inviteCode,
       );
 
       // 3. Verifica a resposta e emite Sucesso ou Falha

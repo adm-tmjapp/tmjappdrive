@@ -10,6 +10,22 @@ import '../observability/app_observability.dart';
 class Authapi {
   BaseApi baseApi = BaseApi();
 
+  Future<String?> registrationMode() async {
+    try {
+      final response = await baseApi
+          .get(Uri.parse('v2/auth/registration/driver'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      final mode = body['data']['mode'];
+      return mode == 'open' || mode == 'invite_only' || mode == 'paused'
+          ? mode as String
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<ApiResponseModel<ResponseLogin?>> login(
     String password,
     String email,
@@ -103,8 +119,9 @@ class Authapi {
     String name,
     String lastName,
     String email,
-    String password,
-  ) async {
+    String password, {
+    String? inviteCode,
+  }) async {
     try {
       var body = {
         "name": "$name $lastName",
@@ -113,6 +130,8 @@ class Authapi {
         "phone": phone,
         "cpf": cpf,
         "role": "driver",
+        if (inviteCode?.trim().isNotEmpty == true)
+          "inviteCode": inviteCode!.trim(),
       };
 
       Response response = await baseApi.post(

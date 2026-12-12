@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart' as launcher;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tmjappdrive/class/url_launcher.dart';
 
@@ -6,9 +8,82 @@ import '../../../ride_history/application/ride_history_providers.dart';
 import '../../domain/profile_models.dart';
 import 'terms_of_use_screen.dart';
 import 'privacy_policy_screen.dart';
+import 'friend_ride_preference.dart';
 
 class ProfileSecurityScreen extends ConsumerWidget {
-  const ProfileSecurityScreen({super.key, required this.security});
+  const ProfileSecurityScreen({
+    super.key,
+    required this.security,
+    this.openPrivacyEmail,
+  });
+
+  final Future<bool> Function(Uri)? openPrivacyEmail;
+  static const privacyEmail = 'privacidade@tmjapp.com.br';
+  static const retentionNotice =
+      'Mesmo após a solicitação de exclusão, alguns dados pessoais poderão '
+      'ser mantidos pelo tempo necessário para cumprir obrigações legais ou '
+      'regulatórias e resolver pendências relacionadas à sua conta.';
+
+  Future<void> _requestAccountDeletion(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialog) => AlertDialog(
+            title: const Text('Solicitar exclusão da conta'),
+            content: const SingleChildScrollView(
+              child: Text(
+                '$retentionNotice\n\n'
+                'O aplicativo vai abrir um rascunho de e-mail para privacidade@tmjapp.com.br. '
+                'A solicitação só será encaminhada depois que você enviar o e-mail.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Cancelar'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Abrir e-mail'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final subject = Uri.encodeComponent(
+      'Solicitação de exclusão da conta TMJ Motorista',
+    );
+    final mail = Uri(
+      scheme: 'mailto',
+      path: privacyEmail,
+      query: 'subject=$subject',
+    );
+    try {
+      final opened =
+          await (openPrivacyEmail?.call(mail) ??
+              launcher.launchUrl(
+                mail,
+                mode: launcher.LaunchMode.externalApplication,
+              ));
+      if (opened || !context.mounted) return;
+    } catch (_) {
+      if (!context.mounted) return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text(
+          'Não foi possível abrir o e-mail. Envie sua solicitação para $privacyEmail.',
+        ),
+        action: SnackBarAction(
+          label: 'Copiar e-mail',
+          onPressed: () {
+            Clipboard.setData(const ClipboardData(text: privacyEmail));
+          },
+        ),
+      ),
+    );
+  }
 
   final DriverProfileSecurity security;
 
@@ -67,6 +142,9 @@ class ProfileSecurityScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
           children: [
             const SizedBox(height: 6),
+            const _SectionTitle('CORRIDA AMIGO'),
+            const FriendRidePreference(),
+            const SizedBox(height: 24),
             const _SectionTitle('DOCUMENTOS E REGRAS'),
             const SizedBox(height: 14),
             _ActionCard(
@@ -113,6 +191,16 @@ class ProfileSecurityScreen extends ConsumerWidget {
               title: 'Seguro de Acidentes',
               subtitle: 'Cobertura e orientações',
               onTap: () => UrlLauncher.url(security.termsUrl),
+            ),
+            const SizedBox(height: 24),
+            const _SectionTitle('CONTA E PRIVACIDADE'),
+            const SizedBox(height: 14),
+            _ActionCard(
+              icon: Icons.person_remove_outlined,
+              title: 'Solicitar exclusão da conta',
+              subtitle:
+                  'Veja o aviso de retenção e envie seu pedido por e-mail.',
+              onTap: () => _requestAccountDeletion(context),
             ),
             const SizedBox(height: 26),
             _SupportCard(onTap: openSupport),
