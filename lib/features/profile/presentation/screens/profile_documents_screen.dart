@@ -17,8 +17,8 @@ class ProfileDocumentsScreen extends ConsumerStatefulWidget {
       _ProfileDocumentsScreenState();
 }
 
-class _ProfileDocumentsScreenState
-    extends ConsumerState<ProfileDocumentsScreen> {
+class _ProfileDocumentsScreenState extends ConsumerState<ProfileDocumentsScreen>
+    with WidgetsBindingObserver {
   static const Color _bg = Color(0xFF050B16);
   static const Color _panel = Color(0xFF0A1328);
   static const Color _muted = Color(0xFF94A3B8);
@@ -41,10 +41,33 @@ class _ProfileDocumentsScreenState
   bool _submitting = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        !ref.read(profileDocumentsProvider).isLoading) {
+      ref.invalidate(profileDocumentsProvider);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final state = ref.watch(profileControllerProvider);
     final payload = state.payload;
-    final docs = payload?.documents;
+    final documentsQuery = ref.watch(profileDocumentsProvider);
+    final docs = documentsQuery.valueOrNull ?? payload?.documents;
+    final profileId = payload?.profile.id;
 
     return Scaffold(
       backgroundColor: _bg,
@@ -79,256 +102,263 @@ class _ProfileDocumentsScreenState
             ),
             const Divider(color: Color(0xFF1E293B), height: 1),
             Expanded(
-              child:
-                  payload == null
-                      ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            state.error ?? 'Falha ao carregar documentos.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70),
+              child: docs == null
+                  ? Center(
+                      child: documentsQuery.isLoading
+                          ? const CircularProgressIndicator()
+                          : TextButton(
+                              onPressed: () =>
+                                  ref.invalidate(profileDocumentsProvider),
+                              child: const Text(
+                                'Documentos indisponíveis. Tentar novamente',
+                              ),
+                            ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 32),
+                      children: [
+                        const Text(
+                          'Envio de Documentos',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                      )
-                      : ListView(
-                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 32),
-                        children: [
-                          const Text(
-                            'Envio de Documentos',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
+                        const SizedBox(height: 8),
+                        if (documentsQuery.hasError)
+                          TextButton(
+                            onPressed: () =>
+                                ref.invalidate(profileDocumentsProvider),
+                            child: const Text(
+                              'Mostrando a última consulta. Tentar novamente',
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Gerencie seus documentos para aprovação do perfil.',
-                            style: TextStyle(
-                              color: _muted,
-                              fontSize: 16,
-                              height: 1.45,
+                        const Text(
+                          'Gerencie seus documentos para aprovação do perfil.',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 16,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 34),
+                        const _SectionTitle('STATUS DOS DOCUMENTOS'),
+                        const SizedBox(height: 18),
+                        _StatusCard(
+                          title: 'CNH',
+                          subtitle: _buildCnhStatusText(docs),
+                          meta: _statusMeta(_buildCnhStatus(docs)),
+                          icon: Icons.badge_outlined,
+                          iconBackground: const Color(0xFF29130C),
+                          iconColor: const Color(0xFFFF8A1F),
+                          onTap: () async {
+                            final updated = await Navigator.of(context)
+                                .push<bool>(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        const ProfileCnhDocumentScreen(),
+                                  ),
+                                );
+                            if (updated == true && mounted) {
+                              ref.invalidate(profileDocumentsProvider);
+                              await ref
+                                  .read(profileControllerProvider.notifier)
+                                  .load();
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        _StatusCard(
+                          title: 'Comprovante de Residência',
+                          subtitle: _displayLabel(docs.residenceProof.status),
+                          meta: _statusMeta(docs.residenceProof.status),
+                          icon: Icons.place_outlined,
+                          iconBackground: const Color(0xFF081B4B),
+                          iconColor: const Color(0xFF4A90FF),
+                        ),
+                        const SizedBox(height: 14),
+                        _StatusCard(
+                          title: 'Antecedentes Criminais',
+                          subtitle: _displayLabel(docs.criminalRecord.status),
+                          meta: _statusMeta(docs.criminalRecord.status),
+                          icon: Icons.gavel_rounded,
+                          iconBackground: const Color(0xFF052219),
+                          iconColor: const Color(0xFF22C55E),
+                        ),
+                        const SizedBox(height: 36),
+                        const _SectionTitle('NOVO ENVIO'),
+                        const SizedBox(height: 20),
+                        const Text(
+                          'Selecione o tipo de documento',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _DropdownField(
+                          value: _selectedLabel,
+                          items: _options.map((e) => e.label).toList(),
+                          onChanged: (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _selectedLabel = value;
+                              _selectedFile = null;
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        GestureDetector(
+                          onTap: _pickFromFiles,
+                          child: CustomPaint(
+                            painter: _DashedBorderPainter(
+                              color: const Color(0xFF334155),
+                              radius: 22,
+                              strokeWidth: 1.6,
+                              dash: 8,
+                              gap: 6,
                             ),
-                          ),
-                          const SizedBox(height: 34),
-                          const _SectionTitle('STATUS DOS DOCUMENTOS'),
-                          const SizedBox(height: 18),
-                          _StatusCard(
-                            title: 'CNH',
-                            subtitle: _buildCnhStatusText(docs!),
-                            meta: _statusMeta(_buildCnhStatus(docs)),
-                            icon: Icons.badge_outlined,
-                            iconBackground: const Color(0xFF29130C),
-                            iconColor: const Color(0xFFFF8A1F),
-                            onTap: () async {
-                              final updated = await Navigator.of(
-                                context,
-                              ).push<bool>(
-                                MaterialPageRoute(
-                                  builder:
-                                      (_) => const ProfileCnhDocumentScreen(),
-                                ),
-                              );
-                              if (updated == true && mounted) {
-                                await ref
-                                    .read(profileControllerProvider.notifier)
-                                    .load();
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          _StatusCard(
-                            title: 'Comprovante de Residência',
-                            subtitle: _displayLabel(docs.residenceProof.status),
-                            meta: _statusMeta(docs.residenceProof.status),
-                            icon: Icons.place_outlined,
-                            iconBackground: const Color(0xFF081B4B),
-                            iconColor: const Color(0xFF4A90FF),
-                          ),
-                          const SizedBox(height: 14),
-                          _StatusCard(
-                            title: 'Antecedentes Criminais',
-                            subtitle: _displayLabel(docs.criminalRecord.status),
-                            meta: _statusMeta(docs.criminalRecord.status),
-                            icon: Icons.gavel_rounded,
-                            iconBackground: const Color(0xFF052219),
-                            iconColor: const Color(0xFF22C55E),
-                          ),
-                          const SizedBox(height: 36),
-                          const _SectionTitle('NOVO ENVIO'),
-                          const SizedBox(height: 20),
-                          const Text(
-                            'Selecione o tipo de documento',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _DropdownField(
-                            value: _selectedLabel,
-                            items: _options.map((e) => e.label).toList(),
-                            onChanged: (value) {
-                              if (value == null) return;
-                              setState(() {
-                                _selectedLabel = value;
-                                _selectedFile = null;
-                              });
-                            },
-                          ),
-                          const SizedBox(height: 18),
-                          GestureDetector(
-                            onTap: _pickFromFiles,
-                            child: CustomPaint(
-                              painter: _DashedBorderPainter(
-                                color: const Color(0xFF334155),
-                                radius: 22,
-                                strokeWidth: 1.6,
-                                dash: 8,
-                                gap: 6,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 26,
+                                horizontal: 20,
                               ),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 26,
-                                  horizontal: 20,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _panel,
-                                  borderRadius: BorderRadius.circular(22),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      blurRadius: 22,
-                                      offset: const Offset(0, 16),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 56,
-                                      height: 56,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFF32102A),
-                                            Color(0xFF1C0A1D),
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.file_upload_outlined,
-                                        color: _primary,
-                                        size: 26,
+                              decoration: BoxDecoration(
+                                color: _panel,
+                                borderRadius: BorderRadius.circular(22),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.35),
+                                    blurRadius: 22,
+                                    offset: const Offset(0, 16),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    width: 56,
+                                    height: 56,
+                                    decoration: const BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Color(0xFF32102A),
+                                          Color(0xFF1C0A1D),
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
                                       ),
                                     ),
-                                    const SizedBox(height: 18),
-                                    Text(
-                                      _selectedFile == null
-                                          ? 'Toque para fazer upload'
-                                          : _selectedFile!.path
+                                    child: const Icon(
+                                      Icons.file_upload_outlined,
+                                      color: _primary,
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  Text(
+                                    _selectedFile == null
+                                        ? 'Toque para fazer upload'
+                                        : _selectedFile!.path
                                               .split(Platform.pathSeparator)
                                               .last,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
                                     ),
-                                    const SizedBox(height: 8),
-                                    const Text(
-                                      'PDF, JPG ou PNG (ate 5MB)',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: _muted,
-                                        fontSize: 12,
-                                      ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const Text(
+                                    'PDF, JPG ou PNG (ate 5MB)',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: _muted,
+                                      fontSize: 12,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          const SizedBox(height: 18),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.photo_camera_outlined,
-                                  label: 'Câmera',
-                                  onTap: _pickFromCamera,
-                                ),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ActionButton(
+                                icon: Icons.photo_camera_outlined,
+                                label: 'Câmera',
+                                onTap: _pickFromCamera,
                               ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: _ActionButton(
-                                  icon: Icons.folder_outlined,
-                                  label: 'Arquivos',
-                                  onTap: _pickFromFiles,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 26),
-                          SizedBox(
-                            height: 58,
-                            child: ElevatedButton(
-                              onPressed:
-                                  _submitting || state.isUpdating
-                                      ? null
-                                      : () => _submit(payload.profile.id),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _primary,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                elevation: 6,
-                                textStyle: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              child:
-                                  _submitting || state.isUpdating
-                                      ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                      : const Text(
-                                        'Enviar para Análise',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Ao clicar em enviar, você confirma que os documentos são veridicos e aceita nossos termos.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: _muted,
-                              fontSize: 10,
-                              height: 1.5,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: _ActionButton(
+                                icon: Icons.folder_outlined,
+                                label: 'Arquivos',
+                                onTap: _pickFromFiles,
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 26),
+                        SizedBox(
+                          height: 58,
+                          child: ElevatedButton(
+                            onPressed:
+                                _submitting ||
+                                    state.isUpdating ||
+                                    profileId == null
+                                ? null
+                                : () => _submit(profileId),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              elevation: 6,
+                              textStyle: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            child: _submitting || state.isUpdating
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text(
+                                    'Enviar para Análise',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Ao clicar em enviar, você confirma que os documentos são veridicos e aceita nossos termos.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 10,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -390,6 +420,7 @@ class _ProfileDocumentsScreenState
     if (!mounted) return;
     setState(() => _submitting = false);
     if (success) {
+      ref.invalidate(profileDocumentsProvider);
       setState(() => _selectedFile = null);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Documento enviado para analise.')),
@@ -403,31 +434,26 @@ class _ProfileDocumentsScreenState
   void _showAlert(String message) {
     showDialog<void>(
       context: context,
-      builder:
-          (_) => AlertDialog(
-            backgroundColor: const Color(0xFF111827),
-            title: const Text('Aviso', style: TextStyle(color: Colors.white)),
-            content: Text(
-              message,
-              style: const TextStyle(color: Colors.white70),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('OK'),
-              ),
-            ],
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF111827),
+        title: const Text('Aviso', style: TextStyle(color: Colors.white)),
+        content: Text(message, style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
           ),
+        ],
+      ),
     );
   }
 
   String _buildCnhStatus(DriverProfileDocuments documents) {
-    final statuses =
-        [
-          documents.cnhFront.status,
-          documents.cnhBack.status,
-          documents.selfie.status,
-        ].map((e) => e.toUpperCase()).toList();
+    final statuses = [
+      documents.cnhFront.status,
+      documents.cnhBack.status,
+      documents.selfie.status,
+    ].map((e) => e.toUpperCase()).toList();
 
     if (statuses.any((e) => e == 'REJECTED')) return 'REJECTED';
     if (statuses.every((e) => e == 'APPROVED')) return 'APPROVED';
@@ -624,15 +650,12 @@ class _DropdownField extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           iconEnabledColor: Colors.white70,
           style: const TextStyle(color: Colors.white, fontSize: 16),
-          items:
-              items
-                  .map(
-                    (item) => DropdownMenuItem<String>(
-                      value: item,
-                      child: Text(item),
-                    ),
-                  )
-                  .toList(),
+          items: items
+              .map(
+                (item) =>
+                    DropdownMenuItem<String>(value: item, child: Text(item)),
+              )
+              .toList(),
           onChanged: onChanged,
         ),
       ),
@@ -742,11 +765,10 @@ class _DashedBorderPainter extends CustomPainter {
       Rect.fromLTWH(0, 0, size.width, size.height),
       Radius.circular(radius),
     );
-    final paint =
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
 
     final path = Path()..addRRect(rect);
     final metrics = path.computeMetrics();
