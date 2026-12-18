@@ -35,7 +35,8 @@ class _ProfileEditAddressScreenState
   List<DriverProfileAddress> _history = const [];
   DriverProfileAddress? _selectedAddress;
   LatLng? _selectedLatLng;
-  final Completer<GoogleMapController> _mapController = Completer();
+  LatLng? _initialMapLatLng;
+  GoogleMapController? _mapController;
   bool _loadingLocation = false;
   bool _loadingSearch = false;
   bool _resolvingAddress = false;
@@ -102,31 +103,29 @@ class _ProfileEditAddressScreenState
 
   Future<void> _loadInitialMapLocation() async {
     if (_selectedLatLng != null) return;
-
+    final selection = _locationSelection;
     try {
-      final lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null && mounted && _selectedLatLng == null) {
-        final location = LatLng(lastKnown.latitude, lastKnown.longitude);
-        setState(() => _selectedLatLng = location);
-        unawaited(_animateMap(location));
-        return;
-      }
-
+      if (!await Geolocator.isLocationServiceEnabled()) return;
       final permission = await Geolocator.checkPermission();
       if (permission != LocationPermission.always &&
           permission != LocationPermission.whileInUse) {
         return;
       }
-
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
       );
-      if (!mounted || _selectedLatLng != null) return;
+      if (!mounted ||
+          selection != _locationSelection ||
+          _selectedLatLng != null) {
+        return;
+      }
       final location = LatLng(position.latitude, position.longitude);
-      setState(() => _selectedLatLng = location);
+      // A posição orienta a câmera, mas não seleciona um endereço.
+      setState(() => _initialMapLatLng = location);
       unawaited(_animateMap(location));
     } catch (_) {
-      // Keep the regional fallback camera when location is unavailable.
+      // GPS indisponível: mantém a referência regional e a busca manual.
     }
   }
 
@@ -175,15 +174,18 @@ class _ProfileEditAddressScreenState
   }
 
   Future<void> _animateMap(LatLng target) async {
-    if (!_mapController.isCompleted) return;
-    final controller = await _mapController.future;
-    unawaited(
-      controller.animateCamera(
+    final controller = _mapController;
+    if (controller == null) return;
+    try {
+      await controller.animateCamera(
         CameraUpdate.newCameraPosition(
           CameraPosition(target: target, zoom: 15),
         ),
-      ),
-    );
+      );
+    } on StateError {
+      // O cartão pode sair da tela enquanto a plataforma troca o mapa.
+      if (identical(_mapController, controller)) _mapController = null;
+    }
   }
 
   void _selectAddress(DriverProfileAddress item) {
@@ -205,6 +207,11 @@ class _ProfileEditAddressScreenState
   Widget build(BuildContext context) {
     final state = ref.watch(profileControllerProvider);
     final currentAddress = state.payload?.address;
+    final cameraTarget = _selectedLatLng ?? _initialMapLatLng;
+    final camera =
+        cameraTarget == null
+            ? _defaultCamera
+            : CameraPosition(target: cameraTarget, zoom: 15);
 
     return Scaffold(
       backgroundColor: _bg,
@@ -260,13 +267,12 @@ class _ProfileEditAddressScreenState
                   _MapCard(
                     address: _selectedAddress?.formattedAddress,
                     selected: _selectedLatLng,
-                    camera:
-                        _selectedLatLng != null
-                            ? CameraPosition(target: _selectedLatLng!, zoom: 15)
-                            : _defaultCamera,
+                    camera: camera,
                     onMapReady: (c) {
-                      if (!_mapController.isCompleted) {
-                        _mapController.complete(c);
+                      _mapController = c;
+                      final latest = _selectedLatLng ?? _initialMapLatLng;
+                      if (latest != null) {
+                        unawaited(_animateMap(latest));
                       }
                     },
                     onTap: (point) => unawaited(_reverseAndSelect(point)),
