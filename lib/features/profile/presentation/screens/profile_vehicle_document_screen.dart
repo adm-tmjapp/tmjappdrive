@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../application/profile_controller.dart';
 import '../../application/profile_providers.dart';
 import '../../domain/profile_models.dart';
+import 'terms_of_use_screen.dart';
 
 class ProfileVehicleDocumentScreen extends ConsumerStatefulWidget {
   const ProfileVehicleDocumentScreen({super.key, required this.vehicle});
@@ -215,6 +216,21 @@ class _ProfileVehicleDocumentScreenState
                       color: Color(0xFF64748B),
                       fontSize: 13,
                       height: 1.5,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.center,
+                    child: TextButton(
+                      onPressed:
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TermsOfUseScreen(),
+                            ),
+                          ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Ler Termos de Uso'),
                     ),
                   ),
                 ],

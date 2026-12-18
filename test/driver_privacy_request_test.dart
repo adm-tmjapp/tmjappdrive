@@ -28,6 +28,8 @@ void main() {
     );
     final entry = find.text('Solicitar exclusão da conta');
     await tester.scrollUntilVisible(entry, 150);
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(

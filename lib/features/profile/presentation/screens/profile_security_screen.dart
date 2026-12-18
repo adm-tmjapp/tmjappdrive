@@ -159,6 +159,18 @@ class ProfileSecurityScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             _ActionCard(
+              icon: Icons.rule_rounded,
+              title: 'Política de Uso',
+              subtitle: 'Consulte a política de uso do TMJ Drive',
+              onTap:
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const TermsOfUseScreen(usagePolicy: true),
+                    ),
+                  ),
+            ),
+            const SizedBox(height: 12),
+            _ActionCard(
               icon: Icons.privacy_tip_rounded,
               title: 'Política de Privacidade',
               subtitle: security.privacyPolicyUrl,
