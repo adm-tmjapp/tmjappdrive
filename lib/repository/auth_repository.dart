@@ -30,6 +30,11 @@ class AuthRepository {
       password,
       email,
     );
+    if (response.hasException || response.serverError) {
+      throw Exception(
+        'Não foi possível conectar ao serviço de login. Tente novamente em instantes.',
+      );
+    }
     if (response.badRequest) {
       throw Exception(_extractApiMessage(response) ?? 'Credenciais inválidas.');
     }
