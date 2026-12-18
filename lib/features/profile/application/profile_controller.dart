@@ -13,6 +13,7 @@ class ProfileState {
     required this.isUpdating,
     required this.isLoggingOut,
     this.payload,
+    this.confirmedAddress,
     this.error,
     this.successMessage,
   });
@@ -21,6 +22,8 @@ class ProfileState {
   final bool isUpdating;
   final bool isLoggingOut;
   final DriverProfilePayload? payload;
+  final DriverProfileAddress? confirmedAddress;
+  DriverProfileAddress? get address => confirmedAddress ?? payload?.address;
   final String? error;
   final String? successMessage;
 
@@ -37,6 +40,8 @@ class ProfileState {
     bool? isUpdating,
     bool? isLoggingOut,
     DriverProfilePayload? payload,
+    DriverProfileAddress? confirmedAddress,
+    bool clearConfirmedAddress = false,
     String? error,
     String? successMessage,
     bool clearError = false,
@@ -47,6 +52,10 @@ class ProfileState {
       isUpdating: isUpdating ?? this.isUpdating,
       isLoggingOut: isLoggingOut ?? this.isLoggingOut,
       payload: payload ?? this.payload,
+      confirmedAddress:
+          clearConfirmedAddress
+              ? null
+              : (confirmedAddress ?? this.confirmedAddress),
       error: clearError ? null : (error ?? this.error),
       successMessage:
           clearSuccess ? null : (successMessage ?? this.successMessage),
@@ -60,8 +69,11 @@ class ProfileController extends StateNotifier<ProfileState> {
   }
 
   final ProfileRepository _repository;
+  int _addressRevision = 0;
+  bool _savingAddress = false;
 
   Future<void> load() async {
+    final addressRevision = _addressRevision;
     state = state.copyWith(
       isLoading: true,
       clearError: true,
@@ -72,6 +84,7 @@ class ProfileController extends StateNotifier<ProfileState> {
       state = state.copyWith(
         isLoading: false,
         payload: payload,
+        clearConfirmedAddress: addressRevision == _addressRevision,
         clearError: true,
         clearSuccess: true,
       );
@@ -122,6 +135,8 @@ class ProfileController extends StateNotifier<ProfileState> {
   }
 
   Future<bool> updateAddress(DriverProfileAddress address) async {
+    if (_savingAddress) return false;
+    _savingAddress = true;
     state = state.copyWith(
       isUpdating: true,
       clearError: true,
@@ -129,10 +144,21 @@ class ProfileController extends StateNotifier<ProfileState> {
     );
     try {
       await _repository.updateAddress(address);
-      await load();
+      final confirmed = await _repository.getAddress();
+      if (confirmed == null || !_sameAddressFields(address, confirmed)) {
+        state = state.copyWith(
+          isUpdating: false,
+          error:
+              'Não foi possível confirmar o endereço salvo. Confira os dados antes de tentar novamente.',
+        );
+        return false;
+      }
+      _addressRevision++;
       state = state.copyWith(
         isUpdating: false,
-        successMessage: 'Endereco atualizado com sucesso.',
+        confirmedAddress: confirmed,
+        clearError: true,
+        successMessage: 'Endereço atualizado com sucesso.',
       );
       return true;
     } catch (e) {
@@ -141,7 +167,27 @@ class ProfileController extends StateNotifier<ProfileState> {
         error: _message(e, 'Falha ao atualizar endereco.'),
       );
       return false;
+    } finally {
+      _savingAddress = false;
     }
+  }
+
+  bool _sameAddressFields(
+    DriverProfileAddress input,
+    DriverProfileAddress read,
+  ) {
+    String zip(String? raw) => raw?.replaceAll(RegExp(r'[^0-9]'), '') ?? '';
+    String value(String? text) => text?.trim() ?? '';
+    return zip(input.zipCode).isNotEmpty &&
+        zip(input.zipCode) == zip(read.zipCode) &&
+        value(input.street) == value(read.street) &&
+        value(input.number) == value(read.number) &&
+        value(input.district) == value(read.district) &&
+        value(input.city) == value(read.city) &&
+        value(input.state).toUpperCase() == value(read.state).toUpperCase() &&
+        value(input.complement) == value(read.complement) &&
+        input.latitude == read.latitude &&
+        input.longitude == read.longitude;
   }
 
   Future<bool> createVehicle(DriverProfileCreateVehicleInput input) async {

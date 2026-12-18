@@ -48,7 +48,7 @@ class _ProfileEditAddressScreenState
   @override
   void initState() {
     super.initState();
-    final currentAddress = ref.read(profileControllerProvider).payload?.address;
+    final currentAddress = ref.read(profileControllerProvider).address;
     _selectedAddress = currentAddress;
     if (currentAddress?.latitude != null && currentAddress?.longitude != null) {
       _selectedLatLng = LatLng(
@@ -206,7 +206,7 @@ class _ProfileEditAddressScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(profileControllerProvider);
-    final currentAddress = state.payload?.address;
+    final currentAddress = state.address;
     final cameraTarget = _selectedLatLng ?? _initialMapLatLng;
     final camera =
         cameraTarget == null
@@ -461,6 +461,7 @@ class _ProfileEditAddressScreenState
               builder: (_) => _CompleteAddressDialog(address: selected),
             );
     if (!mounted || address == null || selection != _locationSelection) return;
+    setState(() => _selectedAddress = address);
     final success = await ref
         .read(profileControllerProvider.notifier)
         .updateAddress(address);
