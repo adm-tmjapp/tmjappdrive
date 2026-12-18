@@ -129,7 +129,10 @@ class DashboardRepositoryImpl implements DashboardRepository {
     if (normalized == 'OFFLINE') {
       return DriverAvailability.offline;
     }
-    return DriverAvailability.online;
+    if (normalized == 'ONLINE') {
+      return DriverAvailability.online;
+    }
+    throw const DashboardApiException('A API não confirmou a disponibilidade.');
   }
 
   String _paymentMethod(String value) {

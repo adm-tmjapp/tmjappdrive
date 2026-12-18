@@ -31,6 +31,7 @@ class DashboardController extends StateNotifier<DashboardState> {
   final DashboardRepository _repository;
   final DashboardRealtimeService _realtimeService;
   Future<void>? _loadInFlight;
+  int _availabilityRevision = 0;
 
   Future<void> _loadDriverSession() async {
     try {
@@ -73,14 +74,36 @@ class DashboardController extends StateNotifier<DashboardState> {
   }
 
   Future<void> _loadDashboard() async {
+    final revision = _availabilityRevision;
+    final filters = state.filters;
+    final wasConfirmedOnline =
+        state.snapshot?.availability == DriverAvailability.online &&
+        state.availability == DriverAvailability.online;
     state = state.copyWith(isLoading: true, clearError: true);
+    bool stale() => !mounted || revision != _availabilityRevision;
+
+    Future<DashboardSnapshot> readSnapshot() => _repository
+        .getDashboardSnapshot(filters: filters, period: filters.period);
 
     try {
-      final snapshot = await _repository.getDashboardSnapshot(
-        filters: state.filters,
-        period: state.filters.period,
-      );
+      DashboardSnapshot snapshot;
+      try {
+        snapshot = await readSnapshot();
+      } on DashboardApiException catch (error) {
+        if (!wasConfirmedOnline ||
+            stale() ||
+            isSessionInvalid(error) ||
+            !const {502, 503, 504}.contains(error.statusCode)) {
+          rethrow;
+        }
+        await _realtimeService.pauseLocationForAvailabilityRefresh();
+        if (stale()) return;
+        // Uma segunda resposta é a única forma de confirmar disponibilidade.
+        // Sem confirmação em dois segundos, o fluxo normal para o serviço.
+        snapshot = await readSnapshot().timeout(const Duration(seconds: 2));
+      }
 
+      if (stale()) return;
       state = state.copyWith(
         isLoading: false,
         availability: snapshot.availability,
@@ -92,10 +115,12 @@ class DashboardController extends StateNotifier<DashboardState> {
         'dashboard_load_success',
         parameters: {'period': state.filters.period.name},
       );
+      if (stale()) return;
       await _realtimeService.updateOperationalState(
         isOnline: snapshot.availability == DriverAvailability.online,
       );
     } on DashboardApiException catch (error) {
+      if (stale()) return;
       await AppObservability.event(
         'dashboard_load_failed',
         parameters: {
@@ -103,7 +128,9 @@ class DashboardController extends StateNotifier<DashboardState> {
           if (error.code != null) 'error_code': error.code!,
         },
       );
+      if (stale()) return;
       await _realtimeService.updateOperationalState(isOnline: false);
+      if (stale()) return;
       if (isSessionInvalid(error)) {
         await _endInvalidSession(error);
         return;
@@ -114,11 +141,14 @@ class DashboardController extends StateNotifier<DashboardState> {
         error: serviceUnavailableMessage,
       );
     } catch (_) {
+      if (stale()) return;
       await AppObservability.event(
         'dashboard_load_failed',
         parameters: {'reason': 'unexpected_error'},
       );
+      if (stale()) return;
       await _realtimeService.updateOperationalState(isOnline: false);
+      if (stale()) return;
       state = state.copyWith(
         isLoading: false,
         availability: DriverAvailability.offline,
@@ -128,13 +158,18 @@ class DashboardController extends StateNotifier<DashboardState> {
   }
 
   Future<void> toggleAvailability() async {
+    ++_availabilityRevision;
     final current = state.availability;
     final next =
         current == DriverAvailability.online
             ? DriverAvailability.offline
             : DriverAvailability.online;
 
-    state = state.copyWith(availability: next, clearError: true);
+    state = state.copyWith(
+      availability: next,
+      isLoading: false,
+      clearError: true,
+    );
     if (next == DriverAvailability.online) {
       final requirementsError =
           await _realtimeService.checkOnlineRequirements();

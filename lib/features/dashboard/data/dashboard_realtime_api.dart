@@ -34,12 +34,16 @@ class DashboardRealtimeApi {
   Future<void> updateDriverLocation({
     required double lat,
     required double lng,
+    required bool Function() canDispatch,
     double? heading,
     double? speed,
     double? accuracy,
   }) async {
     final uri = Uri.parse('${_baseApi.baseUrl}v2/driver/location');
     final headers = await _baseApi.getHeaders();
+    // A pausa pode chegar durante a espera das credenciais. Só o POST que
+    // já tiver começado pode terminar; não iniciar outro com estado antigo.
+    if (!canDispatch() || !headers.containsKey('Authorization')) return;
     final body = jsonEncode(<String, dynamic>{
       'lat': lat,
       'lng': lng,

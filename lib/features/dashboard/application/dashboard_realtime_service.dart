@@ -20,10 +20,14 @@ import '../presentation/widgets/notification_widgets.dart';
 typedef NewRideRequestCallback = void Function(RideCardItem ride);
 
 class DashboardRealtimeService with WidgetsBindingObserver {
-  DashboardRealtimeService({required DashboardRealtimeApi api}) : _api = api;
+  DashboardRealtimeService({
+    required DashboardRealtimeApi api,
+    FirebaseMessaging? messaging,
+  }) : _api = api,
+       _messaging = messaging ?? FirebaseMessaging.instance;
 
   final DashboardRealtimeApi _api;
-  final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  final FirebaseMessaging _messaging;
 
   Timer? _locationTimer;
   StreamSubscription<String>? _tokenRefreshSubscription;
@@ -32,6 +36,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
 
   bool _initialized = false;
   bool _isOnline = false;
+  int _operationalRevision = 0;
   bool _isAppInForeground = true;
   bool _isForegroundLocationServiceActive = false;
   bool _isSendingLocation = false;
@@ -154,7 +159,18 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     }
   }
 
+  /// Interrompe novas capturas enquanto a disponibilidade não está confirmada.
+  /// O chamador deve resolver a tentativa em uma janela curta: o serviço
+  /// foreground já iniciado e seu aviso não são recriados durante a leitura.
+  Future<void> pauseLocationForAvailabilityRefresh() async {
+    ++_operationalRevision;
+    _isOnline = false;
+    await _stopLocationTracking();
+  }
+
   Future<void> updateOperationalState({required bool isOnline}) async {
+    final revision = ++_operationalRevision;
+    bool stale() => _operationalRevision != revision;
     _isOnline = isOnline;
 
     // O dashboard pode restaurar o status ONLINE logo após o login. Nesse
@@ -162,16 +178,21 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     // concedida. Não tente iniciar um foreground service de localização sem
     // essa permissão: no Android 14+ isso pode encerrar o processo com uma
     // SecurityException.
-    if (isOnline && !await _hasLocationPermission()) {
-      _isForegroundLocationServiceActive = false;
-      await _stopLocationTracking();
-      return;
-    }
-
     try {
+      final hasPermission = !isOnline || await _hasLocationPermission();
+      if (stale()) return;
+      if (!hasPermission) {
+        _isOnline = false;
+        _isForegroundLocationServiceActive = false;
+        await _stopLocationTracking();
+        if (!stale()) await DriverForegroundService.setActive(false);
+        return;
+      }
       await DriverForegroundService.setActive(isOnline);
+      if (stale()) return;
       _isForegroundLocationServiceActive = isOnline;
     } catch (error, stackTrace) {
+      if (stale()) return;
       _isForegroundLocationServiceActive = false;
       await AppObservability.recordError(
         error,
@@ -180,6 +201,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
         context: <String, Object?>{'is_online': isOnline},
       );
     }
+    if (stale()) return;
     if (!isOnline || !_canTrackLocation) {
       await _stopLocationTracking();
       return;
@@ -239,6 +261,8 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   }
 
   Future<void> dispose() async {
+    ++_operationalRevision;
+    _isOnline = false;
     WidgetsBinding.instance.removeObserver(this);
     await DriverForegroundService.setActive(false);
     await _stopLocationTracking();
@@ -307,24 +331,27 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   }
 
   Future<void> _startLocationTracking() async {
-    if (!_canTrackLocation || _locationTimer != null) return;
+    final revision = _operationalRevision;
+    if (!_canUseLocation(revision) || _locationTimer != null) return;
 
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) return;
+      if (!serviceEnabled || !_canUseLocation(revision)) return;
 
       var permission = await Geolocator.checkPermission();
+      if (!_canUseLocation(revision)) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
 
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (!_canUseLocation(revision) ||
+          (permission != LocationPermission.always &&
+              permission != LocationPermission.whileInUse)) {
         return;
       }
 
       await _captureAndSendCurrentPosition();
-      if (!_canTrackLocation) return;
+      if (!_canUseLocation(revision) || _locationTimer != null) return;
       _locationTimer = Timer.periodic(
         const Duration(seconds: 10),
         (_) => unawaited(_captureAndSendCurrentPosition()),
@@ -346,14 +373,18 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     _locationTimer = null;
   }
 
+  bool _canUseLocation(int revision) =>
+      revision == _operationalRevision && _canTrackLocation;
+
   Future<void> _captureAndSendCurrentPosition() async {
-    if (!_canTrackLocation) return;
+    final revision = _operationalRevision;
+    if (!_canUseLocation(revision)) return;
     try {
       final position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.bestForNavigation,
       );
-      if (!_canTrackLocation) return;
-      await _sendLocation(position);
+      if (!_canUseLocation(revision)) return;
+      await _sendLocation(position, revision);
     } catch (error, stackTrace) {
       // Um callback de timer não pode deixar uma exceção de plataforma sem
       // tratamento quando o Android estiver alternando a Activity.
@@ -368,8 +399,8 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _sendLocation(Position position) async {
-    if (!_isOnline || _isSendingLocation) return;
+  Future<void> _sendLocation(Position position, int revision) async {
+    if (!_canUseLocation(revision) || _isSendingLocation) return;
     final lat = _finiteValue(position.latitude);
     final lng = _finiteValue(position.longitude);
     if (lat == null || lng == null) return;
@@ -377,6 +408,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     _isSendingLocation = true;
     try {
       await _api.updateDriverLocation(
+        canDispatch: () => _canUseLocation(revision),
         lat: lat,
         lng: lng,
         heading: _nonNegativeFiniteValue(position.heading),
