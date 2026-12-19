@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../features/dashboard/domain/dashboard_models.dart';
@@ -12,6 +14,26 @@ class RideAlertNotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
+  static bool _handledInitialTap = false;
+  static const _documentPrefix = 'tmj-document:';
+  static final _documentTaps = StreamController<String>.broadcast();
+
+  static Stream<String> get documentTaps => _documentTaps.stream;
+
+  static String? documentTapId(String? payload) {
+    if (payload == null || !payload.startsWith(_documentPrefix)) return null;
+    final id = payload.substring(_documentPrefix.length);
+    return id.isEmpty ? null : id;
+  }
+
+  static Future<String?> initialDocumentTap() async {
+    if (_handledInitialTap) return null;
+    _handledInitialTap = true;
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    return details?.didNotificationLaunchApp == true
+        ? documentTapId(details?.notificationResponse?.payload)
+        : null;
+  }
 
   static Future<void> initialize() async {
     if (_initialized) return;
@@ -25,7 +47,13 @@ class RideAlertNotificationService {
       ),
     );
 
-    await _plugin.initialize(settings: initializationSettings);
+    await _plugin.initialize(
+      settings: initializationSettings,
+      onDidReceiveNotificationResponse: (response) {
+        final id = documentTapId(response.payload);
+        if (id != null) _documentTaps.add(id);
+      },
+    );
 
     final android =
         _plugin
@@ -59,7 +87,7 @@ class RideAlertNotificationService {
         android: AndroidNotificationDetails(documentChannelId, 'Documentos', importance: Importance.high, priority: Priority.high, playSound: true),
         iOS: DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true),
       ),
-      payload: id,
+      payload: _documentPrefix + id,
     );
   }
 

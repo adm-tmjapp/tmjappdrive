@@ -10,7 +10,14 @@ import '../../domain/profile_models.dart';
 import 'profile_cnh_document_screen.dart';
 
 class ProfileDocumentsScreen extends ConsumerStatefulWidget {
-  const ProfileDocumentsScreen({super.key});
+  const ProfileDocumentsScreen({
+    super.key,
+    this.focusDocument,
+    this.forceFresh = false,
+  });
+
+  final String? focusDocument;
+  final bool forceFresh;
 
   @override
   ConsumerState<ProfileDocumentsScreen> createState() =>
@@ -39,11 +46,36 @@ class _ProfileDocumentsScreenState extends ConsumerState<ProfileDocumentsScreen>
   String _selectedLabel = _options.first.label;
   File? _selectedFile;
   bool _submitting = false;
+  final _focusKey = GlobalKey();
+  bool _focusApplied = false;
+  bool _receivedFreshDocuments = false;
+  bool _requestedFreshDocuments = false;
+
+  Widget _statusTarget(String target, Widget child) {
+    if (target != widget.focusDocument) return child;
+    return DecoratedBox(
+      key: _focusKey,
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border.all(color: _primary, width: 2),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: child,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.forceFresh) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _requestedFreshDocuments = true;
+        final documents = ref.read(profileDocumentsProvider);
+        if (!documents.isLoading) ref.invalidate(profileDocumentsProvider);
+      });
+    }
   }
 
   @override
@@ -66,7 +98,24 @@ class _ProfileDocumentsScreenState extends ConsumerState<ProfileDocumentsScreen>
     final state = ref.watch(profileControllerProvider);
     final payload = state.payload;
     final documentsQuery = ref.watch(profileDocumentsProvider);
-    final docs = documentsQuery.valueOrNull ?? payload?.documents;
+    if (_requestedFreshDocuments &&
+        documentsQuery.hasValue &&
+        !documentsQuery.isLoading &&
+        !documentsQuery.hasError) {
+      _receivedFreshDocuments = true;
+    }
+    final docs =
+        widget.forceFresh
+            ? (_receivedFreshDocuments ? documentsQuery.valueOrNull : null)
+            : documentsQuery.valueOrNull ?? payload?.documents;
+    if (docs != null && !_focusApplied && widget.focusDocument != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _focusKey.currentContext;
+        if (!mounted || _focusApplied || target == null) return;
+        _focusApplied = true;
+        Scrollable.ensureVisible(target, alignment: 0.15);
+      });
+    }
     final profileId = payload?.profile.id;
 
     return Scaffold(
@@ -115,6 +164,7 @@ class _ProfileDocumentsScreenState extends ConsumerState<ProfileDocumentsScreen>
                             ),
                     )
                   : ListView(
+                        cacheExtent: widget.focusDocument != null ? 1200 : null,
                       padding: const EdgeInsets.fromLTRB(22, 22, 22, 32),
                       children: [
                         const Text(
@@ -145,46 +195,55 @@ class _ProfileDocumentsScreenState extends ConsumerState<ProfileDocumentsScreen>
                         const SizedBox(height: 34),
                         const _SectionTitle('STATUS DOS DOCUMENTOS'),
                         const SizedBox(height: 18),
-                        _StatusCard(
-                          title: 'CNH',
-                          subtitle: _buildCnhStatusText(docs),
-                          meta: _statusMeta(_buildCnhStatus(docs)),
-                          icon: Icons.badge_outlined,
-                          iconBackground: const Color(0xFF29130C),
-                          iconColor: const Color(0xFFFF8A1F),
-                          onTap: () async {
-                            final updated = await Navigator.of(context)
-                                .push<bool>(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        const ProfileCnhDocumentScreen(),
-                                  ),
-                                );
-                            if (updated == true && mounted) {
-                              ref.invalidate(profileDocumentsProvider);
-                              await ref
-                                  .read(profileControllerProvider.notifier)
-                                  .load();
-                            }
-                          },
+                        _statusTarget(
+                          'cnh',
+                          _StatusCard(
+                            title: 'CNH',
+                            subtitle: _buildCnhStatusText(docs),
+                            meta: _statusMeta(_buildCnhStatus(docs)),
+                            icon: Icons.badge_outlined,
+                            iconBackground: const Color(0xFF29130C),
+                            iconColor: const Color(0xFFFF8A1F),
+                            onTap: () async {
+                              final updated = await Navigator.of(context)
+                                  .push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const ProfileCnhDocumentScreen(),
+                                    ),
+                                  );
+                              if (updated == true && mounted) {
+                                ref.invalidate(profileDocumentsProvider);
+                                await ref
+                                    .read(profileControllerProvider.notifier)
+                                    .load();
+                              }
+                            },
+                          ),
                         ),
                         const SizedBox(height: 14),
-                        _StatusCard(
-                          title: 'Comprovante de Residência',
-                          subtitle: _displayLabel(docs.residenceProof.status),
-                          meta: _statusMeta(docs.residenceProof.status),
-                          icon: Icons.place_outlined,
-                          iconBackground: const Color(0xFF081B4B),
-                          iconColor: const Color(0xFF4A90FF),
+                        _statusTarget(
+                          'residence',
+                          _StatusCard(
+                            title: 'Comprovante de Residência',
+                            subtitle: _displayLabel(docs.residenceProof.status),
+                            meta: _statusMeta(docs.residenceProof.status),
+                            icon: Icons.place_outlined,
+                            iconBackground: const Color(0xFF081B4B),
+                            iconColor: const Color(0xFF4A90FF),
+                          ),
                         ),
                         const SizedBox(height: 14),
-                        _StatusCard(
-                          title: 'Antecedentes Criminais',
-                          subtitle: _displayLabel(docs.criminalRecord.status),
-                          meta: _statusMeta(docs.criminalRecord.status),
-                          icon: Icons.gavel_rounded,
-                          iconBackground: const Color(0xFF052219),
-                          iconColor: const Color(0xFF22C55E),
+                        _statusTarget(
+                          'criminal',
+                          _StatusCard(
+                            title: 'Antecedentes Criminais',
+                            subtitle: _displayLabel(docs.criminalRecord.status),
+                            meta: _statusMeta(docs.criminalRecord.status),
+                            icon: Icons.gavel_rounded,
+                            iconBackground: const Color(0xFF052219),
+                            iconColor: const Color(0xFF22C55E),
+                          ),
                         ),
                         const SizedBox(height: 36),
                         const _SectionTitle('NOVO ENVIO'),
