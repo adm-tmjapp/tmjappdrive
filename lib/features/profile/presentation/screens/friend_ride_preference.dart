@@ -11,11 +11,18 @@ class FriendRidePreference extends StatefulWidget {
   State<FriendRidePreference> createState() => _FriendRidePreferenceState();
 }
 
+class _EmailNotVerified implements Exception {
+  const _EmailNotVerified();
+}
+
 class _FriendRidePreferenceState extends State<FriendRidePreference> {
   late final BaseApi _api = widget.api ?? BaseApi();
   static final _path = Uri.parse('v2/driver/friend-ride/preference');
   bool? _enabled;
   bool _busy = true;
+  bool _emailNotVerified = false;
+  static const _verifyEmailMessage =
+      'Confirme o e-mail da conta antes de autorizar a busca pela Corrida Amigo.';
 
   @override
   void initState() {
@@ -24,10 +31,30 @@ class _FriendRidePreferenceState extends State<FriendRidePreference> {
   }
 
   void _apply(int code, String body) {
+    if (code == 403) {
+      final error = jsonDecode(body);
+      if (error is Map && error['code'] == 'EMAIL_NOT_VERIFIED') {
+        throw const _EmailNotVerified();
+      }
+    }
     if (code != 200) throw const FormatException();
     final enabled = (jsonDecode(body) as Map<String, dynamic>)['enabled'];
     if (enabled is! bool) throw const FormatException();
-    if (mounted) setState(() => _enabled = enabled);
+    if (mounted) {
+      setState(() {
+        _enabled = enabled;
+        _emailNotVerified = false;
+      });
+    }
+  }
+
+  void _markUnavailable(Object error) {
+    if (mounted) {
+      setState(() {
+        _enabled = null;
+        _emailNotVerified = error is _EmailNotVerified;
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -35,8 +62,8 @@ class _FriendRidePreferenceState extends State<FriendRidePreference> {
     try {
       final result = await _api.get(_path);
       _apply(result.statusCode, result.body);
-    } catch (_) {
-      if (mounted) setState(() => _enabled = null);
+    } catch (error) {
+      _markUnavailable(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -48,16 +75,18 @@ class _FriendRidePreferenceState extends State<FriendRidePreference> {
     try {
       final result = await _api.put(_path, body: {'enabled': enabled});
       _apply(result.statusCode, result.body);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _enabled = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Não foi possível confirmar a alteração. Verifique novamente.',
+      _markUnavailable(error);
+      if (!_emailNotVerified) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Não foi possível confirmar a alteração. Verifique novamente.',
+            ),
           ),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -73,7 +102,11 @@ class _FriendRidePreferenceState extends State<FriendRidePreference> {
           style: TextStyle(color: Colors.white),
         ),
         subtitle: Text(
-          _busy ? 'Carregando preferência…' : 'Preferência indisponível',
+          _busy
+              ? 'Carregando preferência…'
+              : _emailNotVerified
+              ? _verifyEmailMessage
+              : 'Preferência indisponível',
           style: const TextStyle(color: Color(0xFF94A3B8)),
         ),
         trailing:
