@@ -63,6 +63,16 @@ class _ProfileEditAddressScreenState
         final latitude = address.latitude;
         final longitude = address.longitude;
         if (latitude == null || longitude == null) return;
+        final current = _selectedAddress;
+        // Um retorno parcial do mesmo endereço não substitui a seleção completa.
+        if (current != null &&
+            current.hasRequiredProfileFields &&
+            !address.hasRequiredProfileFields &&
+            current.latitude == latitude &&
+            current.longitude == longitude &&
+            current.formattedAddress.trim() == address.formattedAddress.trim()) {
+          return;
+        }
         final point = LatLng(latitude, longitude);
         setState(() {
           _selectedAddress = address;

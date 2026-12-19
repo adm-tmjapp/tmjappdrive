@@ -296,6 +296,68 @@ GoogleMap _map(WidgetTester tester) => tester.widget<GoogleMap>(
 );
 
 void main() {
+  testWidgets('UPD-391: consulta parcial do mesmo ponto não apaga a seleção',
+    (tester) async {
+      final repo = _Repo(saved: _savedAddress);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      expect(_map(tester).markers.single.position, recife);
+      repo.saved = const DriverProfileAddress(
+        formattedAddress: 'Rua de Teste, 17 - Centro, Recife - PE',
+        latitude: -8.05,
+        longitude: -34.9,
+        zipCode: '50000-000',
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ProfileEditAddressScreen)),
+        listen: false,
+      );
+      await container.read(profileControllerProvider.notifier).load();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmar no mapa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Complete o endereço'), findsNothing,
+          reason: 'resposta parcial não deve apagar os campos já confirmados');
+      expect(repo.writes.single.street, 'Rua de Teste');
+      expect(repo.writes.single.number, '17');
+      expect(repo.writes.single.zipCode, '50000-017');
+      expect(repo.writes.single.complement, 'Sala de teste');
+    },
+  );
+
+  testWidgets('UPD-391: consulta parcial de outro ponto não herda seleção',
+    (tester) async {
+      final repo = _Repo(saved: _savedAddress);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      repo.saved = const DriverProfileAddress(
+        formattedAddress: 'Outro endereço em Olinda',
+        latitude: -8.01,
+        longitude: -34.85,
+        zipCode: '53000-000',
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ProfileEditAddressScreen)),
+        listen: false,
+      );
+      await container.read(profileControllerProvider.notifier).load();
+      await tester.pumpAndSettle();
+      expect(_map(tester).markers.single.position, olinda);
+      await tester.tap(find.text('Confirmar no mapa'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      final fields = tester.widgetList<TextFormField>(
+        find.descendant(of: dialog, matching: find.byType(TextFormField)),
+      );
+      expect(fields.map((f) => f.controller?.text).take(2).toList(), ['', '']);
+      expect(fields.elementAt(5).controller?.text, '53000-000');
+      expect(repo.writes, isEmpty);
+    },
+  );
+
   testWidgets('UPD-391: hidrata a seleção com o GET atrasado ao abrir',
     (tester) async {
       final gate = Completer<void>();
