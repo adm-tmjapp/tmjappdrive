@@ -183,10 +183,14 @@ class ProfileSecurityScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             _ActionCard(
-              icon: Icons.gavel_rounded,
-              title: 'Código de Conduta',
-              subtitle: security.termsUrl,
-              onTap: () => UrlLauncher.url(security.termsUrl),
+              icon: Icons.code_rounded,
+              title: 'Licenças de Software',
+              subtitle: 'Licenças dos componentes do aplicativo',
+              onTap:
+                  () => showLicensePage(
+                    context: context,
+                    applicationName: 'TMJ Motorista',
+                  ),
             ),
             const SizedBox(height: 24),
             const _SectionTitle('SEGURANÇA'),
