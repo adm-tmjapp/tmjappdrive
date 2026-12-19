@@ -49,4 +49,33 @@ void main() {
     expect(draft?.queryParameters['subject'], contains('TMJ Motorista'));
     expect(draft?.queryParameters.containsKey('body'), isFalse);
   });
+
+  testWidgets(
+    'licenças locais abrem em Segurança e Termos sem usar o link de Termos',
+    (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: ProfileSecurityScreen(
+              security: DriverProfileSecurity(
+                privacyPolicyUrl: 'https://example.test/privacy',
+                termsUrl: 'https://example.test/terms',
+                appVersion: 'QA',
+              ),
+            ),
+          ),
+        ),
+      );
+      final entry = find.text('Licenças de Software');
+      await tester.scrollUntilVisible(entry, 150);
+      await tester.ensureVisible(entry);
+      expect(find.text('Código de Conduta'), findsNothing);
+      await tester.tap(entry);
+      // LicenseRegistry is evaluated asynchronously; the route itself can be
+      // verified without waiting for all Flutter packages to load their text.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(LicensePage), findsOneWidget);
+    },
+  );
 }
