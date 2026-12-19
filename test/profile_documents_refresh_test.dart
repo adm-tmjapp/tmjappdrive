@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tmjappdrive/features/dashboard/domain/document_decision.dart';
+import 'package:tmjappdrive/features/dashboard/presentation/widgets/notification_widgets.dart';
+import 'package:tmjappdrive/services/document_decision_navigation.dart';
+import 'package:tmjappdrive/services/ride_alert_notification_service.dart';
 import 'package:tmjappdrive/features/profile/application/profile_providers.dart';
 import 'package:tmjappdrive/features/profile/data/profile_api.dart';
 import 'package:tmjappdrive/features/profile/domain/profile_models.dart';
@@ -140,4 +144,103 @@ void main() {
       expect(find.text('Rejeitado'), findsWidgets);
     },
   );
+
+  testWidgets(
+    'sino abre Documentos no alvo autenticado e espera status atual',
+    (tester) async {
+      final api = _DocumentsApi();
+      final nav = DocumentDecisionNavigation();
+      final center = NotificationCenter.instance;
+      center.clear();
+      addTearDown(center.clear);
+      final decision = DocumentDecision(
+        id: 'decisao-atual',
+        documentId: 'doc-ficticio',
+        documentType: 'RESIDENCE_PROOF',
+        status: 'REJECTED',
+        title: 'Documento de teste',
+        body: 'Apenas uma atualização',
+        reviewedAt: DateTime(2026),
+      );
+      center.replaceDocumentDecisions([decision]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            profileApiProvider.overrideWithValue(api),
+            profileRepositoryProvider.overrideWithValue(_CachedProfile()),
+          ],
+          child: MaterialApp(
+            navigatorKey: nav.navigatorKey,
+            home: NotificationsScreen(
+              refresh: () async {},
+              openDocumentDecision: (id) async {
+                if (await nav.open(id, () async => [decision])) {
+                  center.markAsRead(id);
+                }
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Documento de teste'));
+      await tester.pump();
+      expect(find.text('Pendente'), findsNothing);
+      expect(api.replies, hasLength(1));
+      expect(await nav.open(decision.id, () async => [decision]), isFalse);
+      api.replies.single.complete(_documents('REJECTED'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ProfileDocumentsScreen>(find.byType(ProfileDocumentsScreen))
+            .focusDocument,
+        'residence',
+      );
+      expect(find.text('Rejeitado'), findsWidgets);
+      expect(center.unreadCount, 0);
+    },
+  );
+
+  testWidgets('push desconhecido ou indisponível não abre documento', (
+    tester,
+  ) async {
+    final nav = DocumentDecisionNavigation();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav.navigatorKey,
+        home: const Scaffold(body: Text('Início')),
+      ),
+    );
+    expect(await nav.open('antigo', () async => []), isFalse);
+    expect(
+      await nav.open('falha', () async => throw StateError('offline em QA')),
+      isFalse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Início'), findsOneWidget);
+    expect(find.byType(ProfileDocumentsScreen), findsNothing);
+  });
+
+  test('toques locais e FCM reconhecem apenas a identidade de documentos', () {
+    expect(
+      RideAlertNotificationService.documentTapId('tmj-document:decisao'),
+      'decisao',
+    );
+    expect(RideAlertNotificationService.documentTapId('corrida-nova'), isNull);
+    expect(
+      DocumentDecisionNavigation.remoteDocumentId({
+        'type': 'DRIVER_DOCUMENT_STATUS',
+        'id': 'decisao',
+        'status': 'valor-da-notificacao-nao-autorizado',
+      }),
+      'decisao',
+    );
+    expect(
+      DocumentDecisionNavigation.remoteDocumentId({
+        'type': 'NEW_RIDE_REQUEST',
+        'id': 'corrida-nova',
+      }),
+      isNull,
+    );
+  });
 }

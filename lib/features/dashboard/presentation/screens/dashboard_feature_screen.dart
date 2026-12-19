@@ -263,6 +263,9 @@ class _DashboardFeatureScreenState extends ConsumerState<DashboardFeatureScreen>
                         ref
                             .read(dashboardRealtimeServiceProvider)
                             .refreshDocumentDecisions,
+                    openDocumentDecision: ref
+                        .read(dashboardRealtimeServiceProvider)
+                        .openDocumentDecision,
                   ),
                   const SizedBox(height: 24),
                   _StatusCard(
@@ -433,9 +436,11 @@ class _HeaderRow extends StatelessWidget {
     required this.driverName,
     required this.profileImagePath,
     required this.refreshNotifications,
+    required this.openDocumentDecision,
   });
 
   final Future<void> Function() refreshNotifications;
+  final Future<void> Function(String id) openDocumentDecision;
 
   final String driverName;
   final String? profileImagePath;
@@ -537,6 +542,7 @@ class _HeaderRow extends StatelessWidget {
                             builder:
                                 (context) => NotificationsScreen(
                                   refresh: refreshNotifications,
+                                  openDocumentDecision: openDocumentDecision,
                                 ),
                           ),
                         ),

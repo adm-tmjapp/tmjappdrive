@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:tmjappdrive/screens/splash_screen.dart';
 import 'package:tmjappdrive/screens/auth/services/driver_biometric_credentials.dart';
 import 'package:tmjappdrive/services/ride_alert_notification_service.dart';
+import 'package:tmjappdrive/services/document_decision_navigation.dart';
 import 'package:tmjappdrive/utils/colors.dart';
 import 'package:tmjappdrive/observability/app_observability.dart';
 
@@ -96,6 +97,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Motorista',
+      navigatorKey: documentDecisionNavigation.navigatorKey,
       debugShowCheckedModeBanner: false,
       navigatorObservers: <NavigatorObserver>[
         AppObservability.navigatorObserver,

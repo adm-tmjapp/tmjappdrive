@@ -13,6 +13,7 @@ import '../data/dashboard_realtime_api.dart';
 import '../data/passenger_photo_url.dart';
 import '../domain/dashboard_models.dart';
 import '../../../services/ride_alert_notification_service.dart';
+import '../../../services/document_decision_navigation.dart';
 import '../../../services/driver_foreground_service.dart';
 import '../../../observability/app_observability.dart';
 import '../presentation/widgets/notification_widgets.dart';
@@ -33,6 +34,7 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   StreamSubscription<String>? _tokenRefreshSubscription;
   StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
   StreamSubscription<RemoteMessage>? _messageOpenedSubscription;
+  StreamSubscription<String>? _localDocumentTapSubscription;
 
   bool _initialized = false;
   bool _isOnline = false;
@@ -46,6 +48,32 @@ class DashboardRealtimeService with WidgetsBindingObserver {
   Future<List<DocumentDecision>>? _decisionsInFlight;
   String? _notificationsUser;
   final Set<String> _shownDocumentAlerts = <String>{};
+
+  Future<void> openDocumentDecision(String id) async {
+    final opened = await documentDecisionNavigation.open(
+      id,
+      _loadDocumentDecisions,
+    );
+    if (opened) NotificationCenter.instance.markAsRead(id);
+  }
+
+  void _handleOpenedMessage(RemoteMessage message) {
+    if (message.data['type'] == 'DRIVER_DOCUMENT_STATUS') {
+      final id = DocumentDecisionNavigation.remoteDocumentId(message.data);
+      if (id != null) unawaited(openDocumentDecision(id));
+      return;
+    }
+    _handleRemoteMessage(message);
+  }
+
+  Future<void> _openInitialDocumentTap() async {
+    try {
+      final id = await RideAlertNotificationService.initialDocumentTap();
+      if (id != null && _initialized) await openDocumentDecision(id);
+    } catch (_) {
+      // A notificação não impede o Dashboard de abrir.
+    }
+  }
 
   Future<void> refreshDocumentDecisions() async {
     await _loadDocumentDecisions();
@@ -122,8 +150,18 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     if (_initialized) return;
     _initialized = true;
     WidgetsBinding.instance.addObserver(this);
+    _localDocumentTapSubscription = RideAlertNotificationService.documentTaps
+        .listen((id) => unawaited(openDocumentDecision(id)));
+    unawaited(_openInitialDocumentTap());
 
     try {
+      _messageOpenedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
+        _handleOpenedMessage,
+      );
+      final initialMessage = await _messaging.getInitialMessage();
+      if (initialMessage != null && _initialized) {
+        _handleOpenedMessage(initialMessage);
+      }
       final permission = await _messaging.requestPermission(
         alert: true,
         badge: true,
@@ -139,14 +177,6 @@ class DashboardRealtimeService with WidgetsBindingObserver {
       _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
         (message) => _handleRemoteMessage(message, foreground: true),
       );
-      _messageOpenedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
-        _handleRemoteMessage,
-      );
-
-      final initialMessage = await _messaging.getInitialMessage();
-      if (initialMessage != null) {
-        _handleRemoteMessage(initialMessage);
-      }
     } catch (error, stackTrace) {
       await AppObservability.recordError(
         error,
@@ -268,7 +298,9 @@ class DashboardRealtimeService with WidgetsBindingObserver {
     await _stopLocationTracking();
     await _tokenRefreshSubscription?.cancel();
     await _foregroundMessageSubscription?.cancel();
+    _initialized = false;
     await _messageOpenedSubscription?.cancel();
+    await _localDocumentTapSubscription?.cancel();
   }
 
   @override

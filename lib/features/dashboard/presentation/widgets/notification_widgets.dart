@@ -127,9 +127,14 @@ class NotificationCenter extends ChangeNotifier {
 // 3. TELA PRINCIPAL
 // ==========================================
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.refresh});
+  const NotificationsScreen({
+    super.key,
+    required this.refresh,
+    required this.openDocumentDecision,
+  });
 
   final Future<void> Function() refresh;
+  final Future<void> Function(String id) openDocumentDecision;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -247,7 +252,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       .map(
                         (notif) => NotificationCard(
                           notification: notif,
-                          onTap: () => _center.markAsRead(notif.id),
+                          onTap: () => widget.openDocumentDecision(notif.id),
                         ),
                       ),
                   const SizedBox(height: 16),
@@ -258,7 +263,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       .map(
                         (notif) => NotificationCard(
                           notification: notif,
-                          onTap: () => _center.markAsRead(notif.id),
+                          onTap: () => widget.openDocumentDecision(notif.id),
                         ),
                       ),
                 ],

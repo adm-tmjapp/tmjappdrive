@@ -6,6 +6,7 @@ class DocumentDecision {
     required this.reviewedAt,
     required this.title,
     required this.body,
+    this.documentType,
   });
 
   final String id;
@@ -14,6 +15,7 @@ class DocumentDecision {
   final DateTime reviewedAt;
   final String title;
   final String body;
+  final String? documentType;
 
   static DocumentDecision? fromJson(Object? raw) {
     if (raw is! Map<String, dynamic>) return null;
@@ -42,6 +44,9 @@ class DocumentDecision {
       reviewedAt: reviewedAt,
       title: title,
       body: body,
+      documentType: raw['documentType'] is String
+          ? raw['documentType'] as String
+          : null,
     );
   }
 }

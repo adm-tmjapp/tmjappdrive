@@ -98,6 +98,9 @@ class DashboardActiveRideScreen extends ConsumerWidget {
                                     ref
                                         .read(dashboardRealtimeServiceProvider)
                                         .refreshDocumentDecisions,
+                                openDocumentDecision: ref
+                                    .read(dashboardRealtimeServiceProvider)
+                                    .openDocumentDecision,
                               ),
                         ),
                       ),
