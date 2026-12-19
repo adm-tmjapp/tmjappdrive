@@ -131,6 +131,20 @@ class _ProfileEditAddressScreenState
 
   Future<void> _reverseAndSelect(LatLng point) async {
     final selection = ++_locationSelection;
+    final saved = ref.read(profileControllerProvider).address;
+    if (saved != null &&
+        saved.hasRequiredProfileFields &&
+        saved.latitude == point.latitude &&
+        saved.longitude == point.longitude) {
+      // Voltar ao pin salvo não troca os dados confirmados por uma sugestão.
+      setState(() {
+        _selectedLatLng = point;
+        _selectedAddress = saved;
+        _resolvingAddress = false;
+      });
+      unawaited(_animateMap(point));
+      return;
+    }
     final unresolved = DriverProfileAddress(
       formattedAddress: '',
       latitude: point.latitude,

@@ -165,26 +165,71 @@ class _Maps extends GoogleMapsFlutterPlatform {
 }
 
 class _Repo extends Fake implements ProfileRepository {
+  _Repo({this.saved});
+  DriverProfileAddress? saved;
+  final writes = <DriverProfileAddress>[];
+  int reverseCalls = 0;
+  int confirmations = 0;
+
   @override
-  Future<DriverProfilePayload> getProfilePayload() async =>
-      throw StateError('Sem endereço cadastrado no cenário');
+  Future<DriverProfilePayload> getProfilePayload() async {
+    final address = saved;
+    if (address == null) throw StateError('Sem endereço cadastrado no cenário');
+    const pend = DriverProfileDocumentItem(status: 'PENDING');
+    return DriverProfilePayload(
+      profile: DriverProfile(
+        id: 'motorista-ficticio',
+        name: 'QA',
+        email: '',
+        phone: '',
+        partnerSince: DateTime(2026),
+        totalRides: 0,
+      ),
+      documents: const DriverProfileDocuments(
+        cnhFront: pend, cnhBack: pend, selfie: pend, profilePhoto: pend,
+        residenceProof: pend, criminalRecord: pend,
+      ),
+      security: const DriverProfileSecurity(
+        privacyPolicyUrl: '', termsUrl: '', appVersion: '',
+      ),
+      vehicles: const [],
+      address: address,
+    );
+  }
+
+  @override
+  Future<DriverProfileAddress?> getAddress() async {
+    confirmations++;
+    return saved;
+  }
+
+  @override
+  Future<void> updateAddress(DriverProfileAddress input) async {
+    writes.add(input);
+    saved = input;
+  }
   @override
   Future<List<DriverProfileAddress>> getAddressHistory() async => [];
   @override
   Future<DriverProfileAddress> reverseAddress({
     required double latitude,
     required double longitude,
-  }) async => DriverProfileAddress(
-    formattedAddress: 'Endereço fictício em Olinda',
-    latitude: latitude,
-    longitude: longitude,
-  );
+  }) async {
+    reverseCalls++;
+    return DriverProfileAddress(
+      formattedAddress: 'Endereço fictício em Olinda',
+      zipCode: '50000-000',
+      latitude: latitude,
+      longitude: longitude,
+    );
+  }
 }
 
 Future<void> _open(
   WidgetTester tester,
   _Location location, {
   _Maps? maps,
+  _Repo? repo,
 }) async {
   final oldMap = GoogleMapsFlutterPlatform.instance;
   final oldLocation = GeolocatorPlatform.instance;
@@ -196,18 +241,100 @@ Future<void> _open(
   });
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [profileRepositoryProvider.overrideWithValue(_Repo())],
-      child: const MaterialApp(home: ProfileEditAddressScreen()),
+      overrides: [profileRepositoryProvider.overrideWithValue(repo ?? _Repo())],
+      child: MaterialApp(
+        home: repo == null
+            ? const ProfileEditAddressScreen()
+            : const _AddressHarness(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
 }
+
+class _AddressHarness extends ConsumerWidget {
+  const _AddressHarness();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(profileControllerProvider);
+    return Scaffold(
+      body: TextButton(
+        onPressed: () async {
+          await ref.read(profileControllerProvider.notifier).load();
+          if (!context.mounted) return;
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => const ProfileEditAddressScreen()),
+          );
+        },
+        child: const Text('Abrir editor de endereço'),
+      ),
+    );
+  }
+}
+
+const _savedAddress = DriverProfileAddress(
+  formattedAddress: 'Rua de Teste, 17 - Centro, Recife - PE',
+  street: 'Rua de Teste',
+  number: '17',
+  district: 'Centro',
+  city: 'Recife',
+  state: 'PE',
+  zipCode: '50000-017',
+  complement: 'Sala de teste',
+  latitude: -8.05,
+  longitude: -34.9,
+);
 
 GoogleMap _map(WidgetTester tester) => tester.widget<GoogleMap>(
   find.byWidgetPredicate((w) => w is GoogleMap && w.onTap != null).first,
 );
 
 void main() {
+  testWidgets('UPD-391: reabrir e tocar o pin salvo preserva rua número e CEP',
+    (tester) async {
+      final repo = _Repo(saved: _savedAddress);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Abrir editor de endereço'));
+        await tester.pumpAndSettle();
+        expect(_map(tester).markers.single.position, recife);
+        _map(tester).onTap!(recife);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirmar no mapa'));
+        await tester.pumpAndSettle();
+        expect(find.text('Complete o endereço'), findsNothing,
+            reason: 'o mesmo endereço confirmado não vira sugestão incompleta');
+        expect(find.text('Abrir editor de endereço'), findsOneWidget);
+      }
+      expect(repo.reverseCalls, 0);
+      expect(repo.confirmations, 2);
+      expect(repo.writes.map((a) => (a.street, a.number, a.zipCode, a.complement)),
+          everyElement(('Rua de Teste', '17', '50000-017', 'Sala de teste')));
+    },
+  );
+
+  testWidgets('UPD-391: um pin diferente não herda os campos do endereço salvo',
+    (tester) async {
+      final repo = _Repo(saved: _savedAddress);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      _map(tester).onTap!(olinda);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmar no mapa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Complete o endereço'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      final fields = tester.widgetList<TextFormField>(
+          find.descendant(of: dialog, matching: find.byType(TextFormField)));
+      expect(fields.map((f) => f.controller?.text).take(2).toList(), ['', '']);
+      expect(fields.elementAt(5).controller?.text, '50000-000');
+      expect(repo.reverseCalls, 1);
+      expect(repo.writes, isEmpty);
+    },
+  );
+
   testWidgets('reposiciona a câmera quando o mapa fica pronto depois do GPS', (
     tester,
   ) async {
