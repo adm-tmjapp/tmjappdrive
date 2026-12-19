@@ -165,7 +165,8 @@ class _Maps extends GoogleMapsFlutterPlatform {
 }
 
 class _Repo extends Fake implements ProfileRepository {
-  _Repo({this.saved});
+  _Repo({this.saved, this.replyGate});
+  final Completer<void>? replyGate;
   DriverProfileAddress? saved;
   final writes = <DriverProfileAddress>[];
   int reverseCalls = 0;
@@ -173,6 +174,7 @@ class _Repo extends Fake implements ProfileRepository {
 
   @override
   Future<DriverProfilePayload> getProfilePayload() async {
+    if (replyGate != null) await replyGate!.future;
     final address = saved;
     if (address == null) throw StateError('Sem endereço cadastrado no cenário');
     const pend = DriverProfileDocumentItem(status: 'PENDING');
@@ -245,7 +247,7 @@ Future<void> _open(
       child: MaterialApp(
         home: repo == null
             ? const ProfileEditAddressScreen()
-            : const _AddressHarness(),
+            : _AddressHarness(awaitProfile: repo.replyGate == null),
       ),
     ),
   );
@@ -253,7 +255,8 @@ Future<void> _open(
 }
 
 class _AddressHarness extends ConsumerWidget {
-  const _AddressHarness();
+  const _AddressHarness({required this.awaitProfile});
+  final bool awaitProfile;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -261,7 +264,9 @@ class _AddressHarness extends ConsumerWidget {
     return Scaffold(
       body: TextButton(
         onPressed: () async {
-          await ref.read(profileControllerProvider.notifier).load();
+          if (awaitProfile) {
+            await ref.read(profileControllerProvider.notifier).load();
+          }
           if (!context.mounted) return;
           await Navigator.of(context).push<void>(
             MaterialPageRoute(builder: (_) => const ProfileEditAddressScreen()),
@@ -291,6 +296,50 @@ GoogleMap _map(WidgetTester tester) => tester.widget<GoogleMap>(
 );
 
 void main() {
+  testWidgets('UPD-391: hidrata a seleção com o GET atrasado ao abrir',
+    (tester) async {
+      final gate = Completer<void>();
+      final repo = _Repo(saved: _savedAddress, replyGate: gate);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      expect(_map(tester).markers, isEmpty);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(_savedAddress.formattedAddress), findsWidgets);
+      expect(
+        _map(tester).markers.map((m) => m.position),
+        [recife],
+        reason: 'o pin deve acompanhar o mesmo endereço estruturado do cartão',
+      );
+      await tester.tap(find.text('Confirmar no mapa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Abrir editor de endereço'), findsOneWidget);
+      expect(repo.writes.single.street, 'Rua de Teste');
+      expect(repo.writes.single.number, '17');
+      expect(repo.writes.single.zipCode, '50000-017');
+      expect(repo.reverseCalls, 0);
+    },
+  );
+
+  testWidgets('UPD-391: GET atrasado não sobrescreve seleção manual',
+    (tester) async {
+      final gate = Completer<void>();
+      final repo = _Repo(saved: _savedAddress, replyGate: gate);
+      await _open(tester, _Location()..allowed = false, repo: repo);
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      _map(tester).onTap!(olinda);
+      await tester.pumpAndSettle();
+      expect(_map(tester).markers.single.position, olinda);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_map(tester).markers.single.position, olinda);
+      expect(repo.reverseCalls, 1);
+      expect(repo.writes, isEmpty);
+    },
+  );
+
   testWidgets('UPD-391: reabrir e tocar o pin salvo preserva rua número e CEP',
     (tester) async {
       final repo = _Repo(saved: _savedAddress);

@@ -56,6 +56,21 @@ class _ProfileEditAddressScreenState
         currentAddress.longitude!,
       );
     }
+    ref.listenManual(
+      profileControllerProvider.select((state) => state.address),
+      (_, address) {
+        if (!mounted || _locationSelection != 0 || address == null) return;
+        final latitude = address.latitude;
+        final longitude = address.longitude;
+        if (latitude == null || longitude == null) return;
+        final point = LatLng(latitude, longitude);
+        setState(() {
+          _selectedAddress = address;
+          _selectedLatLng = point;
+        });
+        unawaited(_animateMap(point));
+      },
+    );
     unawaited(_loadInitialMapLocation());
     _loadHistory();
   }
@@ -466,7 +481,7 @@ class _ProfileEditAddressScreenState
       );
       return;
     }
-    final selection = _locationSelection;
+    final selection = ++_locationSelection;
     final address =
         selected.hasRequiredProfileFields
             ? selected
