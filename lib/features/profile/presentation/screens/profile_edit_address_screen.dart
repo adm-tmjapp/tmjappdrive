@@ -24,6 +24,7 @@ class _ProfileEditAddressScreenState
   static const Color _border = Color(0xFF1F2C45);
   static const Color _muted = Color(0xFF9CA3AF);
   static const Color _primary = Color(0xFFD62D86);
+  static const double _confirmedGpsRadiusMeters = 10;
   static const CameraPosition _defaultCamera = CameraPosition(
     target: LatLng(-8.0476, -34.8770),
     zoom: 12,
@@ -118,7 +119,10 @@ class _ProfileEditAddressScreenState
         desiredAccuracy: LocationAccuracy.high,
       );
       if (!mounted || selection != _locationSelection) return;
-      await _reverseAndSelect(LatLng(position.latitude, position.longitude));
+      await _reverseAndSelect(
+        LatLng(position.latitude, position.longitude),
+        preserveConfirmedNearby: true,
+      );
     } catch (_) {
       if (mounted) _showInfo('Não foi possível obter sua localização.');
     } finally {
@@ -154,7 +158,10 @@ class _ProfileEditAddressScreenState
     }
   }
 
-  Future<void> _reverseAndSelect(LatLng point) async {
+  Future<void> _reverseAndSelect(
+    LatLng point, {
+    bool preserveConfirmedNearby = false,
+  }) async {
     final selection = ++_locationSelection;
     final saved = ref.read(profileControllerProvider).address;
     if (saved != null &&
@@ -187,14 +194,23 @@ class _ProfileEditAddressScreenState
       final result = await ref
           .read(profileControllerProvider.notifier)
           .reverseAddress(latitude: point.latitude, longitude: point.longitude);
+      if (!mounted || selection != _locationSelection) return;
+      final confirmed = ref.read(profileControllerProvider).address;
+      final (source, keptConfirmed) =
+          preserveConfirmedNearby &&
+                  confirmed != null &&
+                  _sameNumberedProperty(confirmed, result, point)
+              ? (confirmed, true)
+              : (result, false);
       address = DriverProfileAddress(
-        formattedAddress: result.formattedAddress,
-        street: result.street,
-        number: result.number,
-        district: result.district,
-        city: result.city,
-        state: result.state,
-        zipCode: result.zipCode,
+        formattedAddress: source.formattedAddress,
+        street: source.street,
+        number: source.number,
+        district: source.district,
+        city: source.city,
+        state: source.state,
+        zipCode: source.zipCode,
+        complement: keptConfirmed ? source.complement : null,
         latitude: point.latitude,
         longitude: point.longitude,
       );
@@ -210,6 +226,46 @@ class _ProfileEditAddressScreenState
       _selectedAddress = address;
       _resolvingAddress = false;
     });
+  }
+
+  bool _sameNumberedProperty(
+    DriverProfileAddress confirmed,
+    DriverProfileAddress suggestion,
+    LatLng point,
+  ) {
+    final latitude = confirmed.latitude;
+    final longitude = confirmed.longitude;
+    if (!confirmed.hasRequiredProfileFields ||
+        latitude == null ||
+        longitude == null) {
+      return false;
+    }
+    String normalize(String? text) =>
+        (text ?? '').trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    String normalizeState(String? text) {
+      final state = normalize(text);
+      return RegExp(r'^br-[a-z]{2}$').hasMatch(state)
+          ? state.substring(3)
+          : state;
+    }
+    bool matches(String? a, String? b) =>
+        normalize(a).isNotEmpty && normalize(a) == normalize(b);
+
+    // GPS proximity is only a guard; an explicit house number and every
+    // address component must agree before keeping the driver's verified CEP.
+    return RegExp(r'^[1-9]\d*[a-z]?$').hasMatch(normalize(confirmed.number)) &&
+        matches(confirmed.number, suggestion.number) &&
+        matches(confirmed.street, suggestion.street) &&
+        matches(confirmed.district, suggestion.district) &&
+        matches(confirmed.city, suggestion.city) &&
+        normalizeState(confirmed.state) == normalizeState(suggestion.state) &&
+        Geolocator.distanceBetween(
+              latitude,
+              longitude,
+              point.latitude,
+              point.longitude,
+            ) <=
+            _confirmedGpsRadiusMeters;
   }
 
   Future<void> _animateMap(LatLng target) async {

@@ -165,7 +165,8 @@ class _Maps extends GoogleMapsFlutterPlatform {
 }
 
 class _Repo extends Fake implements ProfileRepository {
-  _Repo({this.saved, this.replyGate});
+  _Repo({this.saved, this.replyGate, this.reverseSuggestion});
+  final DriverProfileAddress? reverseSuggestion;
   final Completer<void>? replyGate;
   DriverProfileAddress? saved;
   final writes = <DriverProfileAddress>[];
@@ -218,7 +219,7 @@ class _Repo extends Fake implements ProfileRepository {
     required double longitude,
   }) async {
     reverseCalls++;
-    return DriverProfileAddress(
+    return reverseSuggestion ?? DriverProfileAddress(
       formattedAddress: 'Endereço fictício em Olinda',
       zipCode: '50000-000',
       latitude: latitude,
@@ -296,6 +297,76 @@ GoogleMap _map(WidgetTester tester) => tester.widget<GoogleMap>(
 );
 
 void main() {
+  for (final (name, house, preserve, manual, nearby) in [
+    ('mesmo imóvel', '17', true, false, const LatLng(-8.050009, -34.9)),
+    ('imóvel vizinho', '19', false, false, const LatLng(-8.050009, -34.9)),
+    ('sem número', null, false, false, const LatLng(-8.050009, -34.9)),
+    ('ponto distante', '17', false, false, const LatLng(-8.0503, -34.9)),
+    ('toque manual', '17', false, true, const LatLng(-8.050009, -34.9)),
+  ]) {
+    testWidgets('UPD-391: GPS deslocado — $name', (tester) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _Repo(
+        saved: _savedAddress,
+        reverseSuggestion: DriverProfileAddress(
+          formattedAddress: 'Rua de Teste, $house - Centro, Recife - PE',
+          street: '  Rua  de Teste ',
+          number: house,
+          district: 'CENTRO',
+          city: 'Recife',
+          state: 'PE',
+          zipCode: '50000-000',
+        ),
+      );
+      await _open(
+        tester,
+        _Location()..live.complete(_position(nearby)),
+        repo: repo,
+      );
+      await tester.tap(find.text('Abrir editor de endereço'));
+      await tester.pumpAndSettle();
+      if (manual) {
+        _map(tester).onTap!(nearby);
+      } else {
+        final gps = find.text('Usar localização atual');
+        await tester.ensureVisible(gps);
+        await tester.tap(gps);
+      }
+      await tester.pumpAndSettle();
+      expect(repo.reverseCalls, 1);
+      expect(_map(tester).markers.single.position, nearby);
+      await tester.tap(find.text('Confirmar no mapa'));
+      await tester.pumpAndSettle();
+      if (preserve) {
+        final updated = repo.writes.single;
+        expect(updated.zipCode, _savedAddress.zipCode);
+        expect(updated.number, '17');
+        expect(updated.complement, _savedAddress.complement);
+        expect(updated.latitude, nearby.latitude);
+        expect(updated.longitude, nearby.longitude);
+      } else if (house != null) {
+        final updated = repo.writes.single;
+        expect(updated.zipCode, '50000-000');
+        expect(updated.number, house);
+        expect(updated.complement, isNull);
+      } else {
+        expect(repo.writes, isEmpty);
+        final fields = tester.widgetList<TextFormField>(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextFormField),
+          ),
+        ).toList();
+        expect(fields[1].controller?.text, isEmpty);
+        expect(fields[5].controller?.text, '50000-000');
+        expect(fields[6].controller?.text, isEmpty);
+      }
+    });
+  }
+
   testWidgets('UPD-391: consulta parcial do mesmo ponto não apaga a seleção',
     (tester) async {
       final repo = _Repo(saved: _savedAddress);
